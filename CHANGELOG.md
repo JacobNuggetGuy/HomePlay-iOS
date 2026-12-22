@@ -2,7 +2,7 @@
 
 ## 1.1.1 · Build 3
 
-- Configure Google sign-in once per iOS build and separate Roku activation from iPhone sign-in.
+- Bundle the public Google iOS client ID, verify the callback scheme in the IPA and separate Roku activation from iPhone sign-in.
 - Preserve existing accounts and move manual setup into Advanced. See [owner setup](docs/v1.1.1.md).
 
 ## 1.1.0 · Build 2
