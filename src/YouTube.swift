@@ -279,6 +279,7 @@ struct YouTubeSubscriptions: View {
     @State private var failure: String?
     @State private var busy = false
     @State private var revision = UUID()
+    @State private var loaded: UUID?
     var body: some View {
         ScrollView {
             LazyVStack {
@@ -294,12 +295,15 @@ struct YouTubeSubscriptions: View {
                 }
             }.padding()
         }.navigationTitle("YouTube subscriptions").task(id: revision) {
-            guard let client = store.prefs.googleClient else { return }
+            guard let client = store.prefs.googleClient, loaded != revision else { return }
+            let request = revision
             busy = true
             failure = nil
             defer { busy = false }
             do {
                 let result = try await GoogleLogin.channels(client: client, id: store.profile.id, page: page.next)
+                guard !Task.isCancelled, request == revision else { return }
+                loaded = request
                 page.items += result.items.unique(excluding: page.items)
                 page.next = result.next
             } catch { failure = error.localizedDescription }

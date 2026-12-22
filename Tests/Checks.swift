@@ -54,6 +54,33 @@ import Foundation
             "contents": [["videoRenderer": classic], ["lockupViewModel": modern], ["videoRenderer": classic]]
         ])
         precondition(web.items.map(\.key) == [a.key, b.key])
+        let denied = Data(#"{"error":{"details":[{"reason":"SERVICE_DISABLED"}]}}"#.utf8)
+        precondition(YouTubeFailure(403, denied).localizedDescription.contains("enable YouTube Data API"))
+        let quota = Data(#"{"error":{"errors":[{"reason":"quotaExceeded"}]}}"#.utf8)
+        precondition(YouTubeFailure(403, quota).localizedDescription.contains("limit"))
+        let identity: JSON = [
+            "id": "UCmine123",
+            "snippet": [
+                "title": "My channel", "customUrl": "@mychannel",
+                "resourceId": ["channelId": "UCother123"],
+                "thumbnails": ["medium": ["url": "https://example.com/me.png"]],
+            ],
+        ]
+        let mine = YouTubeData.channel(identity, mine: true)!
+        precondition(mine.key == "UCmine123" && mine.avatar?.lastPathComponent == "me.png")
+        precondition(YouTubeData.channel(identity, mine: false)?.key == "UCother123")
+        let uploads: JSON = [
+            "items": [
+                [
+                    "snippet": [
+                        "resourceId": ["videoId": a.key], "title": "Clip",
+                        "thumbnails": ["high": ["url": "https://example.com/image.jpg"]],
+                    ]
+                ], ["snippet": ["title": "Private"]],
+            ]
+        ]
+        let clips = YouTubeData.uploads(uploads, channel: mine)
+        precondition(clips.count == 1 && clips[0].1.channel == mine.key && clips[0].1.avatar == mine.avatar)
         var game = Hop()
         game.jump()
         for _ in 0..<36 { game.tick() }

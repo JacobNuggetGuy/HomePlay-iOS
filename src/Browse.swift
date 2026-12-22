@@ -52,19 +52,21 @@ struct Home: View {
                         }
                     }
                 }.scrollIndicators(.hidden)
-                if filter == nil && shelves.contains(.following) && store.prefs.googleClient != nil {
-                    RowShelf(title: "From your subscriptions", items: store.youtubeVideos)
-                    if store.youtubeBusy && store.youtubeVideos.isEmpty { ProgressView("Loading your subscriptions…") }
-                    if let error = store.youtubeError {
-                        Text(error).font(.footnote)
-                        Button("Retry YouTube sync") { Task { await store.syncYouTube() } }
-                    }
-                }
                 if loading && feeds.isEmpty { ProgressView().frame(maxWidth: .infinity).padding() }
                 ForEach(shelves.filter { filter == nil || filter == $0 }, id: \.self) { shelf in
                     if shelf == .resume {
                         RowShelf(title: shelf.rawValue, items: store.library.continuing)
                     } else if shelf == .following {
+                        if store.prefs.googleClient != nil {
+                            RowShelf(title: "From your subscriptions", items: store.youtubeVideos)
+                            if store.youtubeBusy && store.youtubeVideos.isEmpty {
+                                ProgressView("Loading your subscriptions…")
+                            }
+                            if let error = store.youtubeError {
+                                Text(error).font(.footnote)
+                                Button("Retry YouTube sync") { Task { await store.syncYouTube() } }
+                            }
+                        }
                         CreatorRail()
                     } else if let feed = feeds[shelf], !feed.items.isEmpty {
                         if shelf == .discover || filter != nil {
@@ -272,6 +274,9 @@ struct Following: View {
                                 }
                             }
                         }
+                    }
+                    if !store.youtubeBusy && store.youtubeError == nil && store.youtubeChannels.isEmpty {
+                        Text("No subscriptions on this YouTube channel.").foregroundStyle(.secondary)
                     }
                     ForEach(store.youtubeVideos) { Tile(item: $0) }
                     if !store.follows.isEmpty { Text("Other follows").font(.headline) }

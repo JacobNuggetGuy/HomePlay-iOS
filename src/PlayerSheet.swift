@@ -27,7 +27,15 @@ struct PlayerSheet: View {
                         if !mini && !wide {
                             ScrollView {
                                 LazyVStack(alignment: .leading, spacing: 16) {
-                                    if session.native { options(current) }
+                                    if !session.blocked {
+                                        options(current)
+                                        if !session.native {
+                                            DisclosureGroup("HomePlay controls") {
+                                                timeline(current)
+                                                transport(current)
+                                            }
+                                        }
+                                    }
                                     info(current)
                                     if session.ended, let next {
                                         Text("Up next").font(.title2.bold())
@@ -136,7 +144,7 @@ struct PlayerSheet: View {
                     Image(systemName: session.playing ? "pause.fill" : "play.fill")
                 }
             }
-            if !mini && !session.blocked {
+            if !mini && session.details != nil && !session.blocked {
                 Button {
                     revealed = true
                     pulse = UUID()
@@ -219,14 +227,6 @@ struct PlayerSheet: View {
         }
         .frame(height: mini ? 204 : wide ? nil : max(200, min(320, UIScreen.main.bounds.width * 9 / 16)))
         .frame(maxHeight: wide ? .infinity : nil)
-        if !mini && !session.native && !session.blocked && session.details != nil {
-            // The iframe cannot be covered by app UI. Keep its compact controls adjacent.
-            VStack(spacing: 0) {
-                timeline(item)
-                transport(item)
-                if !wide { options(item) }
-            }.padding(.horizontal, 14).padding(.bottom, 6).background(.black)
-        }
     }
     @ViewBuilder func info(_ item: Entry) -> some View {
         if let error = session.error {
@@ -420,6 +420,7 @@ struct PlayerSheet: View {
         mini = false
         description = false
         let current = Playback()
+        wide = false
         current.profileID = store.profile.id
         current.video = entry
         current.speed = store.prefs.speed

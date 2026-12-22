@@ -166,7 +166,7 @@ struct EmbeddedVideo: UIViewRepresentable {
             const report = data => window.webkit.messageHandlers.watch.postMessage(data);
             function onYouTubeIframeAPIReady(){
               player=new YT.Player('player',{videoId:'\(key)',width:'100%',height:'100%',
-                playerVars:{playsinline:1,controls:0,fs:0,autoplay:1,start:\(Int(playback.position)),origin:'\(origin)'},
+                playerVars:{playsinline:1,controls:1,fs:0,autoplay:1,start:\(Int(playback.position)),origin:'\(origin)'},
                 events:{
                   onReady:()=>{report({ready:true});player.playVideo();},
                   onError:e=>report({error:e.data}),
