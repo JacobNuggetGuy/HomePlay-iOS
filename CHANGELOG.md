@@ -1,5 +1,12 @@
 # HomePlay for iPhone
 
+## 1.3.0 · Build 6
+
+- Add Home filters for Shorts and for live and upcoming streams.
+- Add a Live tab with suggested streams and topic filters.
+- Add toolbar refresh, update the selected feed and report when the source has no new results.
+- Add a brief HomePlay startup animation that respects Reduce Motion.
+
 ## 1.2.1 · Build 5
 
 - Personalize Discover with rotating YouTube subscription uploads and related videos from recent HomePlay viewing.

@@ -179,9 +179,24 @@ extension Store {
                     return results
                 }
             }
+            var videos = clips.sorted { $0.0 == $1.0 ? $0.1.id < $1.1.id : $0.0 > $1.0 }.map(\.1).unique()
+            if !videos.isEmpty, active() {
+                do {
+                    let status = try await GoogleLogin.get(
+                        "videos",
+                        [
+                            "part": "snippet", "id": videos.map(\.key).joined(separator: ","),
+                            "fields": "items(id,snippet(liveBroadcastContent,description))",
+                        ],
+                        token: token)
+                    videos = YouTubeData.broadcastStatus(status, for: videos)
+                } catch {
+                    if active() { youtubeError = error.localizedDescription }
+                }
+            }
             if active() {
                 youtubeOffset = offset % youtubeChannels.count
-                youtubeVideos = clips.sorted { $0.0 > $1.0 }.map { $0.1 }.unique()
+                youtubeVideos = videos
             }
         } catch { if active() { youtubeError = error.localizedDescription } }
     }

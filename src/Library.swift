@@ -178,21 +178,7 @@ struct SettingsScreen: View {
                         Label("Appearance", systemImage: "paintpalette")
                     }
                     NavigationLink {
-                        List {
-                            ForEach(store.prefs.shelves, id: \.self) { shelf in
-                                Toggle(
-                                    shelf.rawValue,
-                                    isOn: Binding(
-                                        get: { !store.prefs.hidden.contains(shelf) },
-                                        set: { visible in
-                                            if visible {
-                                                store.prefs.hidden.remove(shelf)
-                                            } else {
-                                                store.prefs.hidden.insert(shelf)
-                                            }
-                                        }))
-                            }.onMove { store.prefs.shelves.move(fromOffsets: $0, toOffset: $1) }
-                        }.toolbar { EditButton() }.navigationTitle("Home feed")
+                        HomeFeedSettings()
                     } label: {
                         Label("Home feed", systemImage: "rectangle.grid.1x2")
                     }
@@ -233,7 +219,7 @@ struct SettingsScreen: View {
                         Label("Bunny Hop", systemImage: "hare.fill")
                     }
                     Link(
-                        "HomePlay for iPhone · 1.2.1",
+                        "HomePlay for iPhone · 1.3.0",
                         destination: URL(string: "https://github.com/JacobNuggetGuy/HomePlay-iOS")!)
                     Link("Based on Playlet · AGPL v3", destination: URL(string: "https://github.com/iBicha/playlet")!)
                 } header: {
@@ -246,6 +232,45 @@ struct SettingsScreen: View {
             }.navigationTitle("Settings").toolbar { Button("Done") { dismiss() } }
                 .sheet(isPresented: $bunny) { BunnyHop() }
         }
+    }
+}
+
+struct HomeFeedSettings: View {
+    @Environment(Store.self) var store
+    var body: some View {
+        List {
+            Section {
+                Toggle(
+                    "Hide Shorts",
+                    isOn: Binding(
+                        get: { store.prefs.hideHomeShorts != false }, set: { store.prefs.hideHomeShorts = $0 }))
+                Toggle(
+                    "Hide live and upcoming streams",
+                    isOn: Binding(
+                        get: { store.prefs.hideHomeLive == true }, set: { store.prefs.hideHomeLive = $0 }))
+            } header: {
+                Text("Content filters")
+            } footer: {
+                Text(
+                    "Filters apply to Home and use the labels your video source provides. Live streams are still available in the Live tab."
+                )
+            }
+            Section("Sections") {
+                ForEach(store.prefs.shelves, id: \.self) { shelf in
+                    Toggle(
+                        shelf.rawValue,
+                        isOn: Binding(
+                            get: { !store.prefs.hidden.contains(shelf) },
+                            set: { visible in
+                                if visible {
+                                    store.prefs.hidden.remove(shelf)
+                                } else {
+                                    store.prefs.hidden.insert(shelf)
+                                }
+                            }))
+                }.onMove { store.prefs.shelves.move(fromOffsets: $0, toOffset: $1) }
+            }
+        }.toolbar { EditButton() }.navigationTitle("Home feed")
     }
 }
 

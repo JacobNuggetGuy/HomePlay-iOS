@@ -214,14 +214,42 @@ struct CanvasBackground: View {
         .background(surface).ignoresSafeArea()
     }
 }
+struct StartupCover: View {
+    @Environment(Store.self) var store
+    @State private var settled = false
+    var body: some View {
+        ZStack {
+            CanvasBackground()
+            VStack(spacing: 18) {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 34, weight: .semibold))
+                    .foregroundStyle(.black)
+                    .frame(width: 85, height: 85)
+                    .background(store.accent, in: RoundedRectangle(cornerRadius: 25, style: .continuous))
+                    .scaleEffect(settled ? 1 : 0.78)
+                    .rotationEffect(.degrees(settled ? 0 : -9))
+                Text("HomePlay").font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .opacity(settled ? 1 : 0)
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+        .onAppear { withAnimation(.spring(response: 0.43, dampingFraction: 0.72)) { settled = true } }
+    }
+}
+
 struct Root: View {
     @Environment(Store.self) var store
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     @State private var settings = false
+    @State private var showStartup = true
     var body: some View {
         @Bindable var model = store
         TabView(selection: $model.tab) {
             stack { Home() }.tabItem { Label("Home", systemImage: "house.fill") }.tag(0)
             stack { SearchScreen() }.tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(1)
+            stack { LiveScreen() }.tabItem { Label("Live", systemImage: "dot.radiowaves.left.and.right") }.tag(4)
             stack { Following() }.tabItem { Label("Following", systemImage: "rectangle.stack.fill") }.tag(2)
             stack { LibraryScreen() }.tabItem { Label("Library", systemImage: "books.vertical.fill") }.tag(3)
         }
@@ -231,6 +259,18 @@ struct Root: View {
         .sheet(isPresented: $settings) { SettingsScreen() }
         .overlay(alignment: .bottom) {
             if store.now != nil { PlayerSheet() }
+        }
+        .overlay {
+            if showStartup && !reduceMotion && !store.prefs.reducedMotion { StartupCover().transition(.opacity) }
+        }
+        .task {
+            guard showStartup else { return }
+            if !reduceMotion && !store.prefs.reducedMotion {
+                try? await Task.sleep(for: .milliseconds(780))
+                withAnimation(.easeOut(duration: 0.20)) { showStartup = false }
+            } else {
+                showStartup = false
+            }
         }
         .tint(store.accent).preferredColorScheme(.dark)
         .alert("HomePlay", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
@@ -360,7 +400,12 @@ struct Card: View {
             } else {
                 Color.clear.aspectRatio(16 / 9, contentMode: .fit).overlay { Art(url: item.artwork) }
                     .overlay(alignment: .bottomTrailing) {
-                        let badge = item.live ? "LIVE" : (item.kind == .playlist ? "Playlist" : item.duration)
+                        let badge =
+                            item.live
+                            ? "LIVE"
+                            : item.upcomingLive == true
+                                ? "Upcoming"
+                                : item.kind == .playlist ? "Playlist" : item.shortForm == true ? "Short" : item.duration
                         if !badge.isEmpty {
                             Text(badge).font(.caption.bold().monospacedDigit()).padding(.horizontal, 7).padding(
                                 .vertical, 4

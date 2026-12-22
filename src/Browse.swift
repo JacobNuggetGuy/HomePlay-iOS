@@ -34,6 +34,7 @@ struct Home: View {
     @State private var feeds: [Shelf: Page] = [:]
     @State private var revision = UUID()
     @State private var loading = true
+    @State private var refreshing = false
     @State private var failure: String?
     @State private var bunny = false
     @Environment(\.accessibilityReduceMotion) var reduceMotion
@@ -48,13 +49,19 @@ struct Home: View {
     @State private var manualRefresh = false
     var signedIn: Bool { store.prefs.googleClient != nil }
     var discovery: Page {
-        guard signedIn else { return feeds[.discover] ?? Page() }
+        guard signedIn else { return visiblePage(.discover) }
         let history = store.prefs.history ? store.library.history : []
         return Page(
             items: Discovery.personalized(
                 uploads: store.youtubeVideos,
                 related: history.contains { suggestionSeeds.contains($0.id) } ? related : [],
-                watched: history, recent: recentDiscover))
+                watched: history, recent: recentDiscover
+            ).filter(store.prefs.allowsHome))
+    }
+    func visiblePage(_ shelf: Shelf) -> Page {
+        var page = feeds[shelf] ?? Page()
+        page.items = page.items.filter(store.prefs.allowsHome)
+        return page
     }
     var shelves: [Shelf] { store.prefs.shelves.filter { !store.prefs.hidden.contains($0) } }
     var body: some View {
@@ -68,13 +75,22 @@ struct Home: View {
                         }
                     }
                 }.scrollIndicators(.hidden)
-                if loading && feeds.isEmpty { ProgressView().frame(maxWidth: .infinity).padding() }
+                if refreshing {
+                    ProgressView("Refreshing \(filter?.rawValue ?? "Home")…")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if loading && feeds.isEmpty && discovery.items.isEmpty {
+                    ProgressView().frame(maxWidth: .infinity).padding()
+                }
+                if let refreshNote { Text(refreshNote).font(.footnote).foregroundStyle(.secondary) }
+                if let failure { Retry(message: failure) { requestRefresh() } }
                 ForEach(shelves.filter { filter == nil || filter == $0 }, id: \.self) { shelf in
                     if shelf == .resume {
-                        RowShelf(title: shelf.rawValue, items: store.library.continuing)
+                        RowShelf(title: shelf.rawValue, items: store.library.continuing.filter(store.prefs.allowsHome))
                     } else if shelf == .following {
                         if store.prefs.googleClient != nil {
-                            RowShelf(title: "From your subscriptions", items: store.youtubeVideos)
+                            RowShelf(
+                                title: "From your subscriptions",
+                                items: store.youtubeVideos.filter(store.prefs.allowsHome))
                             if store.youtubeBusy && store.youtubeVideos.isEmpty {
                                 ProgressView("Loading your subscriptions…")
                             }
@@ -109,31 +125,31 @@ struct Home: View {
                                 Text(error).font(.footnote).foregroundStyle(.secondary)
                             }
                         }
-                        if let refreshNote { Text(refreshNote).font(.footnote).foregroundStyle(.secondary) }
                         if !signedIn && discovery.items.isEmpty && !loading && failure == nil {
-                            Text("No Discover videos are available yet.").foregroundStyle(.secondary)
+                            Text("No Discover videos match this feed right now.").foregroundStyle(.secondary)
                         }
                         discoverTiles(filter == nil ? Array(discovery.items.prefix(4)) : discovery.items)
                         if filter != nil { moreDiscover }
-                    } else if let feed = feeds[shelf], !feed.items.isEmpty {
-                        if filter != nil {
-                            if filter == nil { Text(shelf.rawValue).font(.title3.bold()) }
-                            ForEach(filter == nil ? Array(feed.items.prefix(4)) : feed.items) { item in
-                                Tile(item: item).padding(.bottom, 6)
-                                    .onAppear {
-                                        if item.id == feed.items.suffix(3).first?.id, feed.next != nil, filter != nil {
-                                            Task { await more(shelf) }
-                                        }
-                                    }
-                            }
-                            if filter != nil && feed.next != nil && feed.items.count < 100 {
-                                if let pageError { Text(pageError).font(.footnote) }
-                                Button(paging ? "Loading…" : "Show more") { Task { await more(shelf) } }.disabled(
-                                    paging)
-                            }
-                        } else {
-                            RowShelf(title: shelf.rawValue, items: feed.items)
+                    } else if filter != nil {
+                        let feed = visiblePage(shelf)
+                        if feed.items.isEmpty && !loading {
+                            ContentUnavailableView("No matching videos", systemImage: "play.rectangle")
                         }
+                        ForEach(feed.items) { item in
+                            Tile(item: item).padding(.bottom, 6)
+                                .onAppear {
+                                    if item.id == feed.items.suffix(3).first?.id, feed.next != nil, pageError == nil {
+                                        Task { await more(shelf) }
+                                    }
+                                }
+                        }
+                        if feed.next != nil && (feeds[shelf]?.items.count ?? 0) < 100 {
+                            if let pageError { Text(pageError).font(.footnote) }
+                            Button(paging ? "Loading…" : "Show more") { Task { await more(shelf) } }
+                                .disabled(paging || loading)
+                        }
+                    } else {
+                        RowShelf(title: shelf.rawValue, items: visiblePage(shelf).items)
                     }
                 }
                 if filter == nil, shelves.contains(.discover), discovery.items.count > 4 {
@@ -142,11 +158,6 @@ struct Home: View {
                 }
                 if filter == nil { moreDiscover }
                 if !loading {
-                    if let failure {
-                        Retry(message: failure) { revision = UUID() }
-                    } else if let filter, filter != .discover, feeds[filter]?.items.isEmpty != false {
-                        ContentUnavailableView("No videos here", systemImage: "play.rectangle")
-                    }
                     HStack {
                         Button {
                             requestRefresh()
@@ -164,6 +175,11 @@ struct Home: View {
             }.padding(.horizontal, 16).padding(.vertical, 10)
         }
         .background(CanvasBackground()).toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: requestRefresh) {
+                    Label("Refresh Home", systemImage: "arrow.clockwise")
+                }.disabled(refreshing)
+            }
             ToolbarItem(placement: .topBarLeading) {
                 HStack(spacing: 7) {
                     Image(systemName: "house.fill").foregroundStyle(store.accent).overlay {
@@ -207,14 +223,14 @@ struct Home: View {
         return ForEach(items) { item in
             Tile(item: item).padding(.bottom, 6)
                 .onAppear {
-                    if item.id == trigger, discovery.next != nil {
+                    if item.id == trigger, discovery.next != nil, pageError == nil {
                         Task { await more(.discover) }
                     }
                 }
         }
     }
     @ViewBuilder var moreDiscover: some View {
-        if shelves.contains(.discover), discovery.next != nil, discovery.items.count < 100 {
+        if shelves.contains(.discover), discovery.next != nil, (feeds[.discover]?.items.count ?? 0) < 100 {
             if let pageError { Text(pageError).font(.footnote) }
             Button(paging ? "Loading…" : "Show more") { Task { await more(.discover) } }
                 .disabled(paging || loading)
@@ -224,6 +240,7 @@ struct Home: View {
         Button {
             withAnimation(reduceMotion || store.prefs.reducedMotion ? nil : .easeOut(duration: 0.18)) { filter = shelf }
             pageError = nil
+            refreshNote = nil
         } label: {
             Text(label).font(.subheadline.weight(.semibold)).padding(.horizontal, 15).frame(minHeight: 38)
                 .foregroundStyle(filter == shelf ? Color.black : Color.white)
@@ -233,37 +250,56 @@ struct Home: View {
     @State private var request = UUID()
     @State private var lastLoaded: UUID?
     func refresh(explicit: Bool) async {
+        if explicit && refreshing { return }
         let id = UUID()
         request = id
         failure = nil
         pageError = nil
         refreshNote = nil
         loading = true
-        defer { if request == id { loading = false } }
-        let previous = discovery.items
-        let recent = store.library.recent
+        refreshing = explicit
+        defer {
+            if request == id {
+                loading = false
+                refreshing = false
+            }
+        }
         let visible = shelves.filter { $0 != .resume && $0 != .following }
+        let selected = filter ?? (visible.contains(.discover) ? .discover : visible.first ?? .discover)
+        let previous = selected == .discover ? discovery.items : visiblePage(selected).items
+        let recent = store.library.recent
         let catalog = store.catalog
         let connected = signedIn
+        let preferences = store.prefs
+        let refreshingDiscover = visible.contains(.discover) && (!explicit || selected == .discover)
         let sources =
-            connected && store.prefs.history && visible.contains(.discover)
+            connected && preferences.history && refreshingDiscover
             ? Array(store.library.history.filter { $0.kind == .video }.prefix(6)) : []
         let offset = sources.isEmpty ? 0 : (explicit ? seedOffset + 2 : seedOffset) % sources.count
         let seeds = Array((sources.dropFirst(offset) + sources.prefix(offset)).prefix(2))
-        async let sync: Void = explicit && connected ? store.syncYouTube(rotate: true) : ()
+        async let sync: Void = explicit && connected && refreshingDiscover ? store.syncYouTube(rotate: true) : ()
         async let suggestions = relatedVideos(catalog, seeds: seeds)
 
         var errorText: String?
         var seen: [Entry] = []
         // Start with the selected feed. Signed-in Discover comes from the account sync above.
-        let targets = (filter.map { [$0] } ?? [.discover]) + visible
+        let targets: [Shelf]
+        if explicit && visible.contains(selected) {
+            // A manual refresh updates the shelf the user is looking at.
+            targets = [selected] + (lastLoaded == nil ? visible : [])
+        } else {
+            targets = [selected] + visible
+        }
         var visited = Set<Shelf>()
         for shelf in targets where visible.contains(shelf) && visited.insert(shelf).inserted {
             if shelf == .discover && connected { continue }
             do {
                 var page: Page
-                if shelf == .discover && explicit {
-                    page = try await catalog.refreshedDiscover(after: previous.map(\.id) + recent)
+                if shelf == .discover
+                    && (explicit || preferences.hideHomeShorts != false || preferences.hideHomeLive == true)
+                {
+                    page = try await catalog.refreshedDiscover(
+                        after: previous.map(\.id) + recent, preferences: preferences)
                 } else {
                     page = try await catalog.shelf(shelf)
                 }
@@ -271,7 +307,7 @@ struct Home: View {
                 let unique = page.items.filter { $0.kind == .video }.unique()
                 let batch =
                     shelf == .discover
-                    ? Discovery.ordered(unique, after: previous.map(\.id) + recent)
+                    ? Discovery.ordered(unique, after: (selected == .discover ? previous.map(\.id) : []) + recent)
                     : unique.unique(excluding: seen).freshFirst(recent)
                 page.items = Array(batch.prefix(shelf == .discover ? 100 : 40))
                 if !page.items.isEmpty {
@@ -289,7 +325,7 @@ struct Home: View {
         let results = await suggestions
         await sync
         guard request == id, !Task.isCancelled else { return }
-        if connected {
+        if connected && refreshingDiscover {
             seedOffset = offset
             if seeds.isEmpty || !results.isEmpty {
                 related = results
@@ -298,18 +334,21 @@ struct Home: View {
             recentDiscover = Array(previous.prefix(12).map(\.id))
         }
         let featured = Array(discovery.items.prefix(12))
-        if explicit && visible.contains(.discover) && !featured.isEmpty && errorText == nil
-            && (!connected || store.youtubeError == nil)
-        {
+        if explicit && errorText == nil && (!(connected && refreshingDiscover) || store.youtubeError == nil) {
             let old = Set(previous.map(\.id))
-            let fresh = featured.filter { !old.contains($0.id) }.count
-            refreshNote = fresh == 0 ? "Refreshed · no new videos from this source yet" : nil
+            let current = selected == .discover ? discovery.items : visiblePage(selected).items
+            let fresh = current.filter { !old.contains($0.id) }.count
+            refreshNote =
+                current.isEmpty
+                ? "No videos match this feed right now."
+                : fresh == 0 ? "Refreshed · no new videos from this source yet" : "Feed updated"
         }
         if !seen.isEmpty || !featured.isEmpty {
             store.library.recent = Array((featured.map(\.id) + seen.map(\.id)).prefix(90))
         }
         failure = errorText
         lastLoaded = revision
+
     }
 
     func relatedVideos(_ catalog: Catalog, seeds: [Entry]) async -> [Entry] {

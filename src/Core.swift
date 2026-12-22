@@ -16,6 +16,8 @@ struct Entry: Codable, Identifiable, Hashable {
     var age = ""
     var duration = ""
     var live = false
+    var shortForm: Bool?
+    var upcomingLive: Bool?
     var id: String { kind.rawValue + ":" + key }
 
     var creator: Entry? {
@@ -52,7 +54,7 @@ struct Entry: Codable, Identifiable, Hashable {
                 ? parts.last.map(String.init) : nil),
             id.count == 11, valid(id)
         {
-            return Entry(key: id, title: "YouTube video")
+            return Entry(key: id, title: "YouTube video", shortForm: parts.first == "shorts" ? true : nil)
         }
         if let id = query.first(where: { $0.name == "list" })?.value, valid(id) {
             return Entry(kind: .playlist, key: id, title: "YouTube playlist")
@@ -234,6 +236,13 @@ struct Preferences: Codable {
     var nativeOnly: Bool?
     var googleClient: String?
     var rokuStreams: Bool?
+    var hideHomeShorts: Bool?
+    var hideHomeLive: Bool?
+
+    func allowsHome(_ item: Entry) -> Bool {
+        !(hideHomeShorts != false && item.shortForm == true)
+            && !(hideHomeLive == true && (item.live || item.upcomingLive == true))
+    }
 }
 struct Bar: Codable {
     var played = "Accent"

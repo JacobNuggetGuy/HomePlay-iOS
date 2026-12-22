@@ -54,6 +54,48 @@ import Foundation
             "contents": [["videoRenderer": classic], ["lockupViewModel": modern], ["videoRenderer": classic]]
         ])
         precondition(web.items.map(\.key) == [a.key, b.key])
+        let short = PublicFeed.renderer([
+            "videoId": "short123", "title": "A clip",
+            "thumbnailOverlays": [["thumbnailOverlayTimeStatusRenderer": ["style": "SHORTS"]]],
+        ])!
+        let live = PublicFeed.lockup([
+            "contentId": "live123", "metadata": ["lockupMetadataViewModel": ["title": "Live topic"]],
+            "contentImage": [
+                "thumbnailViewModel": [
+                    "overlays": [
+                        [
+                            "thumbnailBadgeViewModel": [
+                                "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE", "text": "LIVE",
+                            ]
+                        ]
+                    ]
+                ]
+            ],
+        ])!
+        let upcoming = Decode.entry(["videoId": "upcoming1", "title": "Next week", "isUpcoming": true])!
+        let shortDuration = Decode.entry(["videoId": "ordinary1", "title": "Trailer", "lengthSeconds": 30])!
+        precondition(short.shortForm == true && live.live && upcoming.upcomingLive == true)
+        var filters = saved.preferences
+        filters.hideHomeLive = true
+        precondition(!filters.allowsHome(short) && !filters.allowsHome(live) && !filters.allowsHome(upcoming))
+        precondition(filters.allowsHome(shortDuration))
+        filters.hideHomeShorts = false
+        precondition(filters.allowsHome(short))
+        let enriched = YouTubeData.broadcastStatus(
+            [
+                "items": [
+                    ["id": a.key, "snippet": ["liveBroadcastContent": "live"]],
+                    ["id": b.key, "snippet": ["liveBroadcastContent": "upcoming", "description": "#Shorts"]],
+                ]
+            ], for: [a, b])
+        precondition(enriched[0].live && enriched[1].upcomingLive == true && enriched[1].shortForm == true)
+        // The keys were absent in saved profiles and videos created before this release.
+        let legacy = try JSONDecoder().decode(
+            Entry.self,
+            from: Data(
+                #"{"kind":"video","key":"old1","title":"Old","author":"","channel":"","views":"","age":"","duration":"","live":false}"#
+                    .utf8))
+        precondition(legacy.shortForm == nil && legacy.upcomingLive == nil)
         let denied = Data(#"{"error":{"details":[{"reason":"SERVICE_DISABLED"}]}}"#.utf8)
         precondition(YouTubeFailure(403, denied).localizedDescription.contains("enable YouTube Data API"))
         let quota = Data(#"{"error":{"errors":[{"reason":"quotaExceeded"}]}}"#.utf8)
