@@ -1,0 +1,266 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+typealias JSON = [String:Any]
+
+extension Dictionary where Key == String, Value == Any {
+    func field(_ key: String) -> JSON { self[key] as? JSON ?? [:] }
+    func rows(_ key: String) -> [JSON] { self[key] as? [JSON] ?? [] }
+    func str(_ key: String) -> String {
+        if let value = self[key] as? String { return value }
+        if let n = self[key] as? NSNumber { return n.stringValue }
+        let node = field(key)
+        return node["simpleText"] as? String ?? node["content"] as? String ??
+            node.rows("runs").compactMap { $0["text"] as? String }.joined()
+    }
+    func art(_ key: String) -> URL? {
+        let list = rows(key) + field(key).rows("thumbnails") + field(key).rows("sources")
+        return secureURL(list.first(where: { (Int($0.str("width")) ?? 0) >= 320 })?.str("url") ?? list.last?.str("url") ?? str(key))
+    }
+}
+func secureURL(_ raw: String, base: URL? = nil) -> URL? {
+    guard !raw.isEmpty, let url = URL(string:raw.hasPrefix("//") ? "https:" + raw : raw,relativeTo:base)?.absoluteURL,
+          url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else { return nil }
+    return url
+}
+func firstText(_ values: String...) -> String { values.first(where: { !$0.isEmpty }) ?? "" }
+
+enum Decode {
+    static func entry(_ row: JSON) -> Entry? {
+        let video = row.str("videoId"), playlist = row.str("playlistId")
+        let kind: Kind = !video.isEmpty ? .video : (!playlist.isEmpty ? .playlist : .channel)
+        let channel = firstText(row.str("authorId"),row.str("channelId"))
+        let key = firstText(video,playlist,channel)
+        let name = row.str("author")
+        guard Entry.valid(key) else { return nil }
+        let seconds = Double(row.str("lengthSeconds")) ?? 0
+        var views = row.str("viewCountText")
+        if views.isEmpty, let n = Int(row.str("viewCount")) { views = n.formatted(.number.notation(.compactName)) + " views" }
+        let avatar = row.art("authorThumbnails")
+        let image = kind == .channel ? avatar : (row.art("videoThumbnails") ?? row.art("playlistThumbnail"))
+        return Entry(kind:kind,key:key,title:firstText(row.str("title"),name),author:name,channel:channel,
+            image:image,avatar:avatar,views:views,age:row.str("publishedText"),
+            duration:seconds > 0 ? clock(seconds) : "",live:row["liveNow"] as? Bool == true)
+    }
+    static func page(_ raw: Any) throws -> Page {
+        if let a = raw as? [JSON] { return Page(items:a.compactMap(entry).unique()) }
+        guard let o = raw as? JSON, let list = (o["videos"] ?? o["items"] ?? o["latestVideos"]) as? [JSON] else { throw Problem.format }
+        return Page(items:list.compactMap(entry).unique(),next:o["continuation"] as? String,summary:o.str("description"))
+    }
+    static func details(_ json: JSON, base: URL, fallback: Entry) -> Details {
+        var streams: [Stream] = []
+        if let url = secureURL(json.str("hlsUrl"),base:base) { streams.append(Stream(label:"Auto",url:url)) }
+        // Only muxed video and audio are usable here. Adaptive video-only tracks would play silently.
+        for row in json.rows("formatStreams") where row.str("type").contains("video/mp4") {
+            guard let url = secureURL(row.str("url"),base:base) else { continue }
+            let label = firstText(row.str("qualityLabel"),row.str("resolution"),row.str("quality"),"MP4")
+            if !streams.contains(where: { $0.label == label }) { streams.append(Stream(label:label,url:url)) }
+        }
+        let item = entry(json)
+        return Details(video:item?.id == fallback.id ? item ?? fallback : fallback,
+          description:json.str("description"),related:json.rows("recommendedVideos").compactMap(entry).unique(excluding:[fallback]),streams:streams)
+    }
+}
+
+// Public metadata only. The YouTube player itself stays inside its supported embed.
+enum PublicFeed {
+    static func walk(_ value: Any, _ visit: (String,JSON) -> Bool) {
+        if let rows = value as? [Any] { for row in rows { walk(row,visit) } }
+        if let object = value as? JSON {
+            for (key,child) in object {
+                if let node = child as? JSON, visit(key,node) { continue }
+                if child is JSON || child is [Any] { walk(child,visit) }
+            }
+        }
+    }
+    static func renderer(_ row: JSON) -> Entry? {
+        let by = ["ownerText","longBylineText","shortBylineText"].first { !row.str($0).isEmpty } ?? "byline"
+        let owner = row.field(by).rows("runs").first?.field("navigationEndpoint").field("browseEndpoint").str("browseId") ?? ""
+        let channel = firstText(row.str("channelId"),owner)
+        let key = firstText(row.str("videoId"),row.str("playlistId"),row.str("channelId"))
+        guard Entry.valid(key), !row.str("title").isEmpty else { return nil }
+        let kind: Kind = !row.str("videoId").isEmpty ? .video : (row.str("playlistId").isEmpty ? .channel : .playlist)
+        let avatar = row.field("channelThumbnailSupportedRenderers").field("channelThumbnailWithLinkRenderer").art("thumbnail") ?? row.art("channelThumbnail")
+        let live = row.rows("badges").contains { $0.field("metadataBadgeRenderer").str("style").contains("LIVE_NOW") }
+        return Entry(kind:kind,key:key,title:row.str("title"),author:row.str(by),channel:channel,
+          image:row.art("thumbnail") ?? row.rows("thumbnails").first?.art("thumbnails"),avatar:avatar,
+          views:firstText(row.str("shortViewCountText"),row.str("viewCountText"),row.str("subscriberCountText")),
+          age:row.str("publishedTimeText"),duration:row.str("lengthText"),live:live)
+    }
+    static func lockup(_ n: JSON) -> Entry? {
+        let key = n.str("contentId")
+        let meta = n.field("metadata").field("lockupMetadataViewModel")
+        let title = meta.str("title")
+        guard Entry.valid(key), !title.isEmpty else { return nil }
+        let rows = meta.field("metadata").field("contentMetadataViewModel").rows("metadataRows")
+        let artist = rows.first?.rows("metadataParts").first?.str("text") ?? ""
+        let stats = rows.dropFirst().first?.rows("metadataParts").map { $0.str("text") } ?? []
+        var channel = "", duration = ""
+        walk(meta) { k,v in
+            if k == "browseEndpoint",v.str("browseId").hasPrefix("UC") { channel = v.str("browseId") }
+            return false
+        }
+        walk(n.field("contentImage")) { k,v in
+            if k == "thumbnailBadgeViewModel" { duration = v.str("text") }
+            return false
+        }
+        let image = n.field("contentImage").field("thumbnailViewModel").art("image")
+        let avatar = meta.field("image").field("decoratedAvatarViewModel").field("avatar").field("avatarViewModel").art("image")
+        return Entry(kind:n.str("contentType").contains("PLAYLIST") ? .playlist : .video,key:key,title:title,
+                     author:artist,channel:channel,image:image,avatar:avatar,views:stats.first ?? "",age:stats.dropFirst().first ?? "",duration:duration)
+    }
+    static func parse(_ raw: JSON) throws -> Page {
+        guard raw["contents"] != nil || raw["onResponseReceivedActions"] != nil || raw["onResponseReceivedCommands"] != nil else { throw Problem.format }
+        var result = Page()
+        let types = ["videoRenderer","compactVideoRenderer","gridVideoRenderer","channelRenderer","playlistRenderer","playlistVideoRenderer","gridPlaylistRenderer"]
+        walk(raw) { key,node in
+            if ["adSlotRenderer","promotedSparklesWebRenderer","reelShelfRenderer","shelfRendererAd"].contains(key) { return true }
+            if key == "continuationItemRenderer" {
+                result.next = node.field("continuationEndpoint").field("continuationCommand")["token"] as? String
+                return true
+            }
+            if key == "lockupViewModel" || types.contains(key) {
+                if let item = key == "lockupViewModel" ? lockup(node) : renderer(node) { result.items.append(item) }
+                return true
+            }
+            return false
+        }
+        result.items = result.items.unique()
+        return result
+    }
+    static func details(_ raw: JSON, _ fallback: Entry) throws -> Details {
+        var result = Details(video:fallback)
+        result.related = try parse(raw).items.filter { $0.kind == .video && $0.key != fallback.key }
+        walk(raw) { k,n in
+            if k == "videoPrimaryInfoRenderer" {
+                result.video.title = firstText(n.str("title"),fallback.title)
+                result.video.views = firstText(n.field("viewCount").field("videoViewCountRenderer").str("viewCount"),fallback.views)
+                result.video.age = firstText(n.str("relativeDateText"),n.str("dateText"),fallback.age)
+            }
+            if k == "videoSecondaryInfoRenderer" {
+                result.description = firstText(n.str("attributedDescription"),n.str("description"))
+                let owner = n.field("owner").field("videoOwnerRenderer")
+                result.video.author = firstText(owner.str("title"),fallback.author)
+                result.video.avatar = owner.art("thumbnail") ?? fallback.avatar
+                result.video.channel = firstText(owner.field("navigationEndpoint").field("browseEndpoint").str("browseId"),fallback.channel)
+            }
+            return false
+        }
+        return result
+    }
+}
+
+struct HTTPFailure: LocalizedError {
+    let code: Int
+    var errorDescription: String? { "Request failed (HTTP \(code)). Try again or change the video source." }
+}
+struct Catalog {
+    let server: String
+    private func send(_ request: URLRequest) async throws -> Data {
+        var req = request
+        req.timeoutInterval = 15
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.httpShouldHandleCookies = false
+        let (data,response) = try await URLSession.shared.data(for:req)
+        try Task.checkCancellation()
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200...299).contains(code) else { throw HTTPFailure(code:code) }
+        guard data.count <= 12_000_000 else { throw Problem.format }
+        return data
+    }
+    private func api(_ endpoint: String, _ args: [String:String] = [:]) async throws -> Any {
+        let url = try Server.url(server).appendingPathComponent("api/v1/" + endpoint)
+        let data = try await send(URLRequest(url:url.appending(queryItems:args.map { URLQueryItem(name:$0.key,value:$0.value) })))
+        return try JSONSerialization.jsonObject(with:data)
+    }
+    private func web(_ endpoint: String, _ params: JSON) async throws -> JSON {
+        var body = params
+        let version = "2.20260612.01.00"
+        body["context"] = ["client":["clientName":"WEB","clientVersion":version,"hl":"en","gl":Locale.current.region?.identifier ?? "US"]]
+        var request = URLRequest(url:URL(string:"https://www.youtube.com/youtubei/v1/\(endpoint)?prettyPrint=false")!)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject:body)
+        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        request.setValue("1",forHTTPHeaderField:"X-YouTube-Client-Name")
+        request.setValue(version,forHTTPHeaderField:"X-YouTube-Client-Version")
+        guard let raw = try await JSONSerialization.jsonObject(with:send(request)) as? JSON else { throw Problem.format }
+        return raw
+    }
+    func search(_ query: String, kind: Kind? = nil, sort: String = "relevance", next: String? = nil) async throws -> Page {
+        if server.isEmpty {
+            var body: JSON = ["query":query]
+            var bytes: [UInt8] = sort == "date" ? [8,2] : (sort == "views" ? [8,3] : [])
+            if let kind { bytes += [18,2,16,kind == .video ? 1 : (kind == .channel ? 2 : 3)] }
+            if !bytes.isEmpty { body["params"] = Data(bytes).base64EncodedString() }
+            if let next { body = ["continuation":next] }
+            return try await PublicFeed.parse(web("search",body))
+        }
+        var result = try await Decode.page(api("search",["q":query,"sort":sort,"type":kind?.rawValue ?? "all","page":next ?? "1"]))
+        if !result.items.isEmpty { result.next = String((Int(next ?? "1") ?? 1) + 1) }
+        return result
+    }
+    func shelf(_ shelf: Shelf) async throws -> Page {
+        if shelf == .discover {
+            if server.isEmpty {
+                if let feed = try? await PublicFeed.parse(web("browse",["browseId":"FEwhat_to_watch"])), !feed.items.isEmpty { var page = feed; page.next = feed.next.map { "browse:" + $0 }; return page }
+            } else if let feed = try? await Decode.page(api("popular")), !feed.items.isEmpty { return feed }
+        }
+        try Task.checkCancellation()
+        return try await search(shelf.query,kind:.video)
+    }
+    func more(_ shelf: Shelf, token: String) async throws -> Page {
+        if token.hasPrefix("browse:") {
+            var page = try await PublicFeed.parse(web("browse",["continuation":String(token.dropFirst(7))]))
+            page.next = page.next.map { "browse:" + $0 }
+            return page
+        }
+        return try await search(shelf.query,kind:.video,next:token)
+    }
+    func listing(_ item: Entry, popular: Bool = false, next: String? = nil) async throws -> Page {
+        guard Entry.valid(item.key) else { throw Problem.format }
+        let channel = item.kind == .channel
+        var page: Page
+        if server.isEmpty {
+            var body: JSON = channel ? ["browseId":item.key,"params":"EgZ2aWRlb3PyBgQKAjoA"] : ["browseId":"VL" + item.key]
+            if let next { body = ["continuation":next] }
+            page = try await PublicFeed.parse(web("browse",body))
+        } else {
+            var args = channel ? ["sort_by":popular ? "popular":"newest"] : [:]
+            args["continuation"] = next
+            page = try await Decode.page(api(channel ? "channels/\(item.key)/videos" : "playlists/\(item.key)",args))
+        }
+        if channel {
+            for index in page.items.indices where page.items[index].kind == .video {
+                page.items[index].channel = item.key
+                page.items[index].author = item.title
+                page.items[index].avatar = item.artwork
+            }
+        }
+        return page
+    }
+    func details(_ item: Entry) async throws -> Details {
+        guard Entry.valid(item.key) else { throw Problem.format }
+        if server.isEmpty { return try await PublicFeed.details(web("next",["videoId":item.key]),item) }
+        guard let raw = try await api("videos/" + item.key,["local":"true"]) as? JSON else { throw Problem.format }
+        return try Decode.details(raw,base:Server.url(server),fallback:item)
+    }
+    func cast(_ item: Entry, to address: String, time: Double, queue: Bool) async throws {
+        var req = URLRequest(url:try Server.local(address).appendingPathComponent(queue ? "api/queue" : "api/queue/play"))
+        req.httpMethod = "POST"
+        req.setValue("1",forHTTPHeaderField:"X-Playlet")
+        req.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject:["type":"video","videoId":item.key,"title":item.title,"author":item.author,"timestamp":Int(time)])
+        _ = try await send(req)
+    }
+    func sponsorRanges(_ key: String) async throws -> [ClosedRange<Double>] {
+        let url = URL(string:"https://sponsor.ajay.app/api/skipSegments")!.appending(queryItems:[URLQueryItem(name:"videoID",value:key)])
+        let rows = try await JSONSerialization.jsonObject(with:send(URLRequest(url:url))) as? [JSON] ?? []
+        return rows.compactMap { row in
+            guard row.str("category") == "sponsor", let pair = row["segment"] as? [Double], pair.count == 2,
+                  pair[0] >= 0, pair[1] > pair[0] else { return nil }
+            return pair[0]...pair[1]
+        }
+    }
+}

@@ -1,0 +1,224 @@
+import Foundation
+
+enum Kind: String, Codable, CaseIterable {
+    case video, channel, playlist
+}
+
+struct Entry: Codable, Identifiable, Hashable {
+    var kind: Kind = .video
+    var key: String
+    var title: String
+    var author = ""
+    var channel = ""
+    var image: URL?
+    var avatar: URL?
+    var views = ""
+    var age = ""
+    var duration = ""
+    var live = false
+    var id: String { kind.rawValue + ":" + key }
+
+    var creator: Entry? {
+        guard !channel.isEmpty else { return nil }
+        return Entry(kind: .channel, key: channel, title: author, image: avatar, avatar: avatar)
+    }
+    var link: URL {
+        let path: String
+        switch kind {
+        case .channel: path = "channel/" + key
+        case .playlist: path = "playlist?list=" + key
+        case .video: path = "watch?v=" + key
+        }
+        return URL(string: "https://www.youtube.com/" + path)!
+    }
+    var artwork: URL? {
+        image ?? (kind == .video ? URL(string:"https://i.ytimg.com/vi/\(key)/hqdefault.jpg") : avatar)
+    }
+    static func valid(_ id: String) -> Bool {
+        !id.isEmpty && id.utf8.count <= 160 && id.utf8.allSatisfy {
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95
+        }
+    }
+    static func pasted(_ text: String) -> Entry? {
+        guard let u = URLComponents(string:text), let host = u.host?.lowercased(),
+            ["youtu.be","youtube.com","www.youtube.com","m.youtube.com","music.youtube.com"].contains(host)
+        else { return nil }
+        let parts = u.path.split(separator:"/")
+        let query = u.queryItems ?? []
+        let v = query.first { $0.name == "v" }?.value
+        if let id = v ?? ((host == "youtu.be" || ["live","shorts","embed"].contains(String(parts.first ?? ""))) ? parts.last.map(String.init) : nil),
+            id.count == 11, valid(id) { return Entry(key:id,title:"YouTube video") }
+        if let id = query.first(where: { $0.name == "list" })?.value, valid(id) {
+            return Entry(kind:.playlist,key:id,title:"YouTube playlist")
+        }
+        if parts.first == "channel", parts.count == 2, valid(String(parts[1])) {
+            return Entry(kind:.channel,key:String(parts[1]),title:"YouTube channel")
+        }
+        return nil
+    }
+}
+
+extension Array where Element == Entry {
+    func unique(excluding: [Entry] = []) -> [Entry] {
+        var seen = Set(excluding.map(\.id))
+        return filter { Entry.valid($0.key) && seen.insert($0.id).inserted }
+    }
+    func freshFirst(_ recent: [String]) -> [Entry] {
+        let seen = Set(recent)
+        return filter { !seen.contains($0.id) } + filter { seen.contains($0.id) }
+    }
+    mutating func toggle(_ entry: Entry) {
+        if contains(where: { $0.id == entry.id }) { removeAll { $0.id == entry.id } }
+        else { insert(entry, at:0) }
+    }
+}
+
+struct Page {
+    var items: [Entry] = []
+    var next: String?
+    var summary = ""
+}
+struct Stream: Hashable {
+    let label: String
+    let url: URL
+}
+struct Details {
+    var video: Entry
+    var description = ""
+    var related: [Entry] = []
+    var streams: [Stream] = []
+    var chapters: [Chapter] { Chapter.parse(description) }
+}
+struct Chapter: Hashable {
+    let time: Int
+    let title: String
+    static func parse(_ description: String) -> [Chapter] {
+        var chapters: [Chapter] = []
+        for line in description.split(separator:"\n") {
+            let words = line.split(separator:" ",maxSplits:1)
+            guard words.count == 2 else { continue }
+            let parts = words[0].split(separator:":", omittingEmptySubsequences:false)
+            guard (2...3).contains(parts.count), parts.allSatisfy({ $0.count <= 3 && !$0.isEmpty && $0.allSatisfy(\.isNumber) }),
+                  parts.dropFirst().allSatisfy({ (Int($0) ?? 60) < 60 }) else { continue }
+            let time = parts.reduce(0) { $0 * 60 + (Int($1) ?? 0) }
+            if time > (chapters.last?.time ?? -1) {
+                chapters.append(Chapter(time:time,title:String(words[1])))
+            }
+        }
+        return chapters
+    }
+}
+func clock(_ value: Double) -> String {
+    guard value.isFinite, value >= 0, value < 1_000_000_000 else { return "0:00" }
+    let t = Int(value)
+    return t >= 3600 ? String(format:"%d:%02d:%02d",t/3600,t/60%60,t%60) : String(format:"%d:%02d",t/60,t%60)
+}
+
+struct Resume: Codable {
+    var time: Double
+    var length: Double
+}
+struct CollectionList: Codable, Identifiable {
+    var id = UUID()
+    var title: String
+    var items: [Entry] = []
+}
+struct Library: Codable {
+    var bookmarks: [Entry] = []
+    var later: [Entry] = []
+    var likes: [Entry] = []
+    var dislikes: [Entry] = []
+    var subscriptions: [Entry] = []
+    var history: [Entry] = []
+    var searches: [String] = []
+    var lists: [CollectionList] = []
+    var resume: [String:Resume] = [:]
+    var recent: [String] = []
+    var continuing: [Entry] { Array(history.filter { resume[$0.id] != nil }.prefix(16)) }
+
+    mutating func record(_ entry: Entry, time: Double, length: Double, remember: Bool, finished: Bool = false) {
+        guard time.isFinite, length.isFinite, time >= 0, length >= 0, time > 0 || finished else { return }
+        history = Array(([entry] + history).unique().prefix(200))
+        if finished || !remember || entry.live || length <= 30 || time < 10 || time >= length - 5 {
+            resume[entry.id] = nil
+        } else {
+            resume[entry.id] = Resume(time:time,length:length)
+        }
+        let kept = Set(history.map(\.id))
+        resume = resume.filter { kept.contains($0.key) }
+    }
+    mutating func search(_ text: String) {
+        searches = [text] + searches.filter { $0.caseInsensitiveCompare(text) != .orderedSame }.prefix(39)
+    }
+    mutating func react(_ entry: Entry, like: Bool) {
+        if like { dislikes.removeAll { $0.id == entry.id }; likes.toggle(entry) }
+        else { likes.removeAll { $0.id == entry.id }; dislikes.toggle(entry) }
+    }
+}
+
+enum Shelf: String, Codable, CaseIterable {
+    case resume = "Continue watching", discover = "Discover", following = "Subscriptions",
+         gaming = "Gaming", science = "Science", sports = "Sports", music = "Music performances"
+    var query: String {
+        switch self {
+        case .discover: return "popular videos this week"
+        case .science: return "science demonstrations"
+        case .sports: return "sports highlights"
+        default: return rawValue
+        }
+    }
+}
+struct Preferences: Codable {
+    var accent = "Mint"
+    var theme = "Midnight"
+    var bar = Bar()
+    var autoplay = false
+    var remember = true
+    var history = true
+    var searchHistory = true
+    var speed = 1.0
+    var skip = 10.0
+    var reducedMotion = false
+    var shelves = Shelf.allCases
+    var hidden: Set<Shelf> = []
+    var server = ""
+    var roku = ""
+    var sponsor = false
+}
+struct Bar: Codable {
+    var played = "Accent"
+    var track = "Slate"
+    var thickness = 5.0
+    var size = 24.0
+    var icon = "Circle"
+}
+struct Profile: Codable, Identifiable {
+    var id = UUID()
+    var name: String
+    var library = Library()
+    var preferences = Preferences()
+}
+enum Problem: String, LocalizedError {
+    case server = "Enter an HTTPS Invidious address without credentials, query or fragment."
+    case format = "The service returned an unfamiliar response. Try another source in Settings."
+    case unavailable = "This video is unavailable through the current source."
+    case roku = "Enter the private IPv4 address and port shown on HomePlay’s Remote screen."
+    var errorDescription: String? { rawValue }
+}
+struct Server {
+    static func url(_ text: String) throws -> URL {
+        guard let c = URLComponents(string:text), c.scheme == "https", let host = c.host, !host.isEmpty,
+              c.user == nil, c.password == nil, c.query == nil, c.fragment == nil, let url = c.url else { throw Problem.server }
+        return url
+    }
+    static func local(_ address: String) throws -> URL {
+        let parts = address.split(separator:":",omittingEmptySubsequences:false)
+        guard let host = parts.first, parts.count <= 2 else { throw Problem.roku }
+        let nums = host.split(separator:".",omittingEmptySubsequences:false).compactMap { UInt8($0) }
+        guard nums.count == 4, nums.map(String.init).joined(separator:".") == String(host),
+              nums[0] == 10 || (nums[0] == 192 && nums[1] == 168) || (nums[0] == 172 && (16...31).contains(nums[1])),
+              let port = UInt16(parts.count == 2 ? String(parts[1]) : "8888"), port > 0,
+              let url = URL(string:"http://\(host):\(port)") else { throw Problem.roku }
+        return url
+    }
+}
