@@ -19,7 +19,7 @@ struct Entry: Codable, Identifiable, Hashable {
     var id: String { kind.rawValue + ":" + key }
 
     var creator: Entry? {
-        guard !channel.isEmpty else { return nil }
+        guard Self.valid(channel) else { return nil }
         return Entry(kind: .channel, key: channel, title: author, image: avatar, avatar: avatar)
     }
     var link: URL {
@@ -32,27 +32,33 @@ struct Entry: Codable, Identifiable, Hashable {
         return URL(string: "https://www.youtube.com/" + path)!
     }
     var artwork: URL? {
-        image ?? (kind == .video ? URL(string:"https://i.ytimg.com/vi/\(key)/hqdefault.jpg") : avatar)
+        image ?? (kind == .video ? URL(string: "https://i.ytimg.com/vi/\(key)/hqdefault.jpg") : avatar)
     }
     static func valid(_ id: String) -> Bool {
-        !id.isEmpty && id.utf8.count <= 160 && id.utf8.allSatisfy {
-            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95
-        }
+        !id.isEmpty && id.utf8.count <= 160
+            && id.utf8.allSatisfy {
+                (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95
+            }
     }
     static func pasted(_ text: String) -> Entry? {
-        guard let u = URLComponents(string:text), let host = u.host?.lowercased(),
-            ["youtu.be","youtube.com","www.youtube.com","m.youtube.com","music.youtube.com"].contains(host)
+        guard let u = URLComponents(string: text), let host = u.host?.lowercased(),
+            ["youtu.be", "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"].contains(host)
         else { return nil }
-        let parts = u.path.split(separator:"/")
+        let parts = u.path.split(separator: "/")
         let query = u.queryItems ?? []
         let v = query.first { $0.name == "v" }?.value
-        if let id = v ?? ((host == "youtu.be" || ["live","shorts","embed"].contains(String(parts.first ?? ""))) ? parts.last.map(String.init) : nil),
-            id.count == 11, valid(id) { return Entry(key:id,title:"YouTube video") }
+        if let id = v
+            ?? ((host == "youtu.be" || ["live", "shorts", "embed"].contains(String(parts.first ?? "")))
+                ? parts.last.map(String.init) : nil),
+            id.count == 11, valid(id)
+        {
+            return Entry(key: id, title: "YouTube video")
+        }
         if let id = query.first(where: { $0.name == "list" })?.value, valid(id) {
-            return Entry(kind:.playlist,key:id,title:"YouTube playlist")
+            return Entry(kind: .playlist, key: id, title: "YouTube playlist")
         }
         if parts.first == "channel", parts.count == 2, valid(String(parts[1])) {
-            return Entry(kind:.channel,key:String(parts[1]),title:"YouTube channel")
+            return Entry(kind: .channel, key: String(parts[1]), title: "YouTube channel")
         }
         return nil
     }
@@ -68,8 +74,7 @@ extension Array where Element == Entry {
         return filter { !seen.contains($0.id) } + filter { seen.contains($0.id) }
     }
     mutating func toggle(_ entry: Entry) {
-        if contains(where: { $0.id == entry.id }) { removeAll { $0.id == entry.id } }
-        else { insert(entry, at:0) }
+        if contains(where: { $0.id == entry.id }) { removeAll { $0.id == entry.id } } else { insert(entry, at: 0) }
     }
 }
 
@@ -94,15 +99,17 @@ struct Chapter: Hashable {
     let title: String
     static func parse(_ description: String) -> [Chapter] {
         var chapters: [Chapter] = []
-        for line in description.split(separator:"\n") {
-            let words = line.split(separator:" ",maxSplits:1)
+        for line in description.split(separator: "\n") {
+            let words = line.split(separator: " ", maxSplits: 1)
             guard words.count == 2 else { continue }
-            let parts = words[0].split(separator:":", omittingEmptySubsequences:false)
-            guard (2...3).contains(parts.count), parts.allSatisfy({ $0.count <= 3 && !$0.isEmpty && $0.allSatisfy(\.isNumber) }),
-                  parts.dropFirst().allSatisfy({ (Int($0) ?? 60) < 60 }) else { continue }
+            let parts = words[0].split(separator: ":", omittingEmptySubsequences: false)
+            guard (2...3).contains(parts.count),
+                parts.allSatisfy({ $0.count <= 3 && !$0.isEmpty && $0.allSatisfy(\.isNumber) }),
+                parts.dropFirst().allSatisfy({ (Int($0) ?? 60) < 60 })
+            else { continue }
             let time = parts.reduce(0) { $0 * 60 + (Int($1) ?? 0) }
             if time > (chapters.last?.time ?? -1) {
-                chapters.append(Chapter(time:time,title:String(words[1])))
+                chapters.append(Chapter(time: time, title: String(words[1])))
             }
         }
         return chapters
@@ -111,7 +118,8 @@ struct Chapter: Hashable {
 func clock(_ value: Double) -> String {
     guard value.isFinite, value >= 0, value < 1_000_000_000 else { return "0:00" }
     let t = Int(value)
-    return t >= 3600 ? String(format:"%d:%02d:%02d",t/3600,t/60%60,t%60) : String(format:"%d:%02d",t/60,t%60)
+    return t >= 3600
+        ? String(format: "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60)
 }
 
 struct Resume: Codable {
@@ -132,7 +140,7 @@ struct Library: Codable {
     var history: [Entry] = []
     var searches: [String] = []
     var lists: [CollectionList] = []
-    var resume: [String:Resume] = [:]
+    var resume: [String: Resume] = [:]
     var recent: [String] = []
     var continuing: [Entry] { Array(history.filter { resume[$0.id] != nil }.prefix(16)) }
 
@@ -142,7 +150,7 @@ struct Library: Codable {
         if finished || !remember || entry.live || length <= 30 || time < 10 || time >= length - 5 {
             resume[entry.id] = nil
         } else {
-            resume[entry.id] = Resume(time:time,length:length)
+            resume[entry.id] = Resume(time: time, length: length)
         }
         let kept = Set(history.map(\.id))
         resume = resume.filter { kept.contains($0.key) }
@@ -151,14 +159,25 @@ struct Library: Codable {
         searches = [text] + searches.filter { $0.caseInsensitiveCompare(text) != .orderedSame }.prefix(39)
     }
     mutating func react(_ entry: Entry, like: Bool) {
-        if like { dislikes.removeAll { $0.id == entry.id }; likes.toggle(entry) }
-        else { likes.removeAll { $0.id == entry.id }; dislikes.toggle(entry) }
+        if like {
+            dislikes.removeAll { $0.id == entry.id }
+            likes.toggle(entry)
+        } else {
+            likes.removeAll { $0.id == entry.id }
+            dislikes.toggle(entry)
+        }
     }
 }
 
 enum Shelf: String, Codable, CaseIterable {
-    case resume = "Continue watching", discover = "Discover", following = "Subscriptions",
-         gaming = "Gaming", science = "Science", sports = "Sports", music = "Music performances"
+    case resume = "Continue watching"
+    case discover = "Discover"
+    case following = "Subscriptions"
+    case
+        gaming = "Gaming"
+    case science = "Science"
+    case sports = "Sports"
+    case music = "Music performances"
     var query: String {
         switch self {
         case .discover: return "popular videos this week"
@@ -207,18 +226,20 @@ enum Problem: String, LocalizedError {
 }
 struct Server {
     static func url(_ text: String) throws -> URL {
-        guard let c = URLComponents(string:text), c.scheme == "https", let host = c.host, !host.isEmpty,
-              c.user == nil, c.password == nil, c.query == nil, c.fragment == nil, let url = c.url else { throw Problem.server }
+        guard let c = URLComponents(string: text), c.scheme == "https", let host = c.host, !host.isEmpty,
+            c.user == nil, c.password == nil, c.query == nil, c.fragment == nil, let url = c.url
+        else { throw Problem.server }
         return url
     }
     static func local(_ address: String) throws -> URL {
-        let parts = address.split(separator:":",omittingEmptySubsequences:false)
+        let parts = address.split(separator: ":", omittingEmptySubsequences: false)
         guard let host = parts.first, parts.count <= 2 else { throw Problem.roku }
-        let nums = host.split(separator:".",omittingEmptySubsequences:false).compactMap { UInt8($0) }
-        guard nums.count == 4, nums.map(String.init).joined(separator:".") == String(host),
-              nums[0] == 10 || (nums[0] == 192 && nums[1] == 168) || (nums[0] == 172 && (16...31).contains(nums[1])),
-              let port = UInt16(parts.count == 2 ? String(parts[1]) : "8888"), port > 0,
-              let url = URL(string:"http://\(host):\(port)") else { throw Problem.roku }
+        let nums = host.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
+        guard nums.count == 4, nums.map(String.init).joined(separator: ".") == String(host),
+            nums[0] == 10 || (nums[0] == 192 && nums[1] == 168) || (nums[0] == 172 && (16...31).contains(nums[1])),
+            let port = UInt16(parts.count == 2 ? String(parts[1]) : "8888"), port > 0,
+            let url = URL(string: "http://\(host):\(port)")
+        else { throw Problem.roku }
         return url
     }
 }
@@ -231,16 +252,22 @@ struct Hop {
     var velocity = 0.0
     var buffer = 0
     mutating func jump() {
-        if !active { self = Hop(active:true) }
+        if !active { self = Hop(active: true) }
         if height <= 0 { velocity = 10 } else { buffer = 8 }
     }
     mutating func tick() {
-        height = max(0,height + velocity)
+        height = max(0, height + velocity)
         velocity -= 0.52
-        if height == 0 { velocity = buffer > 0 ? 10:0; buffer = 0 }
-        buffer = max(0,buffer-1)
-        x -= min(6,3.5 + Double(score)*0.12)
+        if height == 0 {
+            velocity = buffer > 0 ? 10 : 0
+            buffer = 0
+        }
+        buffer = max(0, buffer - 1)
+        x -= min(6, 3.5 + Double(score) * 0.12)
         if x < 72 && x > 22 && height < 24 { active = false }
-        if x < -22 { x = Double.random(in:335...440); score += 1 }
+        if x < -22 {
+            x = Double.random(in: 335...440)
+            score += 1
+        }
     }
 }

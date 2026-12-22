@@ -7,56 +7,89 @@ struct LibraryScreen: View {
     var body: some View {
         List {
             if !store.library.continuing.isEmpty {
-                RowShelf(title:"Continue watching",items:store.library.continuing).listRowBackground(Color.clear)
+                RowShelf(title: "Continue watching", items: store.library.continuing).listRowBackground(Color.clear)
             }
             Section(store.profile.name) {
-                link("Watch Later","clock",\.later)
-                link("Bookmarks","bookmark",\.bookmarks)
-                link("Liked videos","hand.thumbsup",\.likes)
-                link("Watch history","clock.arrow.circlepath",\.history)
+                link("Watch Later", "clock", \.later)
+                link("Bookmarks", "bookmark", \.bookmarks)
+                link("Liked videos", "hand.thumbsup", \.likes)
+                link("Watch history", "clock.arrow.circlepath", \.history)
                 NavigationLink {
                     List {
-                        ForEach(store.library.searches,id:\.self) { value in
+                        ForEach(store.library.searches, id: \.self) { value in
                             Button(value) { store.search(value) }
-                        }.onDelete { store.library.searches.remove(atOffsets:$0) }
-                    }.overlay { if store.library.searches.isEmpty { ContentUnavailableView("No recent searches",systemImage:"magnifyingglass") } }.navigationTitle("Search history")
-                } label: { Label("Search history",systemImage:"magnifyingglass") }
-                if !store.library.dislikes.isEmpty { link("Disliked videos","hand.thumbsdown",\.dislikes) }
+                        }.onDelete { store.library.searches.remove(atOffsets: $0) }
+                    }.overlay {
+                        if store.library.searches.isEmpty {
+                            ContentUnavailableView("No recent searches", systemImage: "magnifyingglass")
+                        }
+                    }.navigationTitle("Search history")
+                } label: {
+                    Label("Search history", systemImage: "magnifyingglass")
+                }
+                if !store.library.dislikes.isEmpty { link("Disliked videos", "hand.thumbsdown", \.dislikes) }
                 if !store.queue.isEmpty {
                     NavigationLink {
                         List {
-                            ForEach(store.queue) { entry in Tile(item:entry) }
-                                .onDelete { store.queue.remove(atOffsets:$0) }
-                                .onMove { store.queue.move(fromOffsets:$0,toOffset:$1) }
+                            ForEach(store.queue) { entry in Tile(item: entry) }
+                                .onDelete { store.queue.remove(atOffsets: $0) }
+                                .onMove { store.queue.move(fromOffsets: $0, toOffset: $1) }
                         }.navigationTitle("Queue").toolbar { EditButton() }
-                    } label: { Label("Queue",systemImage:"list.bullet") }
+                    } label: {
+                        Label("Queue", systemImage: "list.bullet")
+                    }
                 }
             }
             Section("Playlists") {
                 if store.account != nil { NavigationLink("Invidious playlists") { ServerPlaylists() } }
-                Button { newList = true } label: { Label("Create playlist",systemImage:"plus") }
+                Button {
+                    newList = true
+                } label: {
+                    Label("Create playlist", systemImage: "plus")
+                }
                 ForEach(store.library.lists) { list in
                     NavigationLink {
-                        Saved(title:list.title,items:Binding(get:{ store.library.lists.first { $0.id == list.id }?.items ?? [] },
-                          set:{ entries in if let i = store.library.lists.firstIndex(where:{ $0.id == list.id }) { store.library.lists[i].items = entries } }))
-                    } label: { Label(list.title,systemImage:"list.and.film") }
-                }.onDelete { store.library.lists.remove(atOffsets:$0) }
+                        Saved(
+                            title: list.title,
+                            items: Binding(
+                                get: { store.library.lists.first { $0.id == list.id }?.items ?? [] },
+                                set: { entries in
+                                    if let i = store.library.lists.firstIndex(where: { $0.id == list.id }) {
+                                        store.library.lists[i].items = entries
+                                    }
+                                }))
+                    } label: {
+                        Label(list.title, systemImage: "list.and.film")
+                    }
+                }.onDelete { store.library.lists.remove(atOffsets: $0) }
             }
         }.scrollContentBackground(.hidden).background(CanvasBackground()).navigationTitle("Library")
-            .alert("Create playlist",isPresented:$newList) {
-                TextField("Playlist name",text:$title)
-                Button("Create") { store.library.lists.append(CollectionList(title:title)); title = "" }
-                    .disabled(title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                Button("Cancel",role:.cancel) { title = "" }
+            .alert("Create playlist", isPresented: $newList) {
+                TextField("Playlist name", text: $title)
+                Button("Create") {
+                    store.library.lists.append(CollectionList(title: title))
+                    title = ""
+                }
+                .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Cancel", role: .cancel) { title = "" }
             }
     }
-    func link(_ title: String,_ symbol: String,_ key: WritableKeyPath<Library,[Entry]>) -> some View {
+    func link(_ title: String, _ symbol: String, _ key: WritableKeyPath<Library, [Entry]>) -> some View {
         NavigationLink {
-            Saved(title:title,items:Binding(get:{ store.library[keyPath:key] },set:{ values in
-                store.library[keyPath:key] = values
-                if key == \.history { store.library.resume = store.library.resume.filter { k,_ in values.contains { $0.id == k } } }
-            }))
-        } label: { Label(title,systemImage:symbol) }
+            Saved(
+                title: title,
+                items: Binding(
+                    get: { store.library[keyPath: key] },
+                    set: { values in
+                        store.library[keyPath: key] = values
+                        if key == \.history {
+                            store.library.resume = store.library.resume.filter { k, _ in values.contains { $0.id == k }
+                            }
+                        }
+                    }))
+        } label: {
+            Label(title, systemImage: symbol)
+        }
     }
 }
 struct Saved: View {
@@ -67,13 +100,17 @@ struct Saved: View {
         List {
             let videos = items.filter { $0.kind == .video }
             if let first = videos.first, videos.count > 1 {
-                Button { store.play(first,rest:Array(videos.dropFirst())) } label: { Label("Play all",systemImage:"play.fill") }
+                Button {
+                    store.play(first, rest: Array(videos.dropFirst()))
+                } label: {
+                    Label("Play all", systemImage: "play.fill")
+                }
             }
-            ForEach(items) { item in Tile(item:item).listRowBackground(Color.clear) }
-                .onDelete { items.remove(atOffsets:$0) }
-                .onMove { items.move(fromOffsets:$0,toOffset:$1) }
+            ForEach(items) { item in Tile(item: item).listRowBackground(Color.clear) }
+                .onDelete { items.remove(atOffsets: $0) }
+                .onMove { items.move(fromOffsets: $0, toOffset: $1) }
         }.navigationTitle(title).toolbar { EditButton() }
-            .overlay { if items.isEmpty { ContentUnavailableView("Nothing here yet",systemImage:"tray") } }
+            .overlay { if items.isEmpty { ContentUnavailableView("Nothing here yet", systemImage: "tray") } }
             .scrollContentBackground(.hidden).background(CanvasBackground())
     }
 }
@@ -91,65 +128,107 @@ struct SettingsScreen: View {
                 Section("On this iPhone") {
                     NavigationLink {
                         List {
-                            Label(store.profile.name,systemImage:"checkmark.circle.fill")
+                            Label(store.profile.name, systemImage: "checkmark.circle.fill")
                             ForEach(store.others) { other in
-                                Button(other.name) { store.use(other); dismiss() }
+                                Button(other.name) {
+                                    store.use(other)
+                                    dismiss()
+                                }
                             }.onDelete { offsets in
-                                for other in offsets.map({store.others[$0]}) { store.remove(other) }
+                                for other in offsets.map({ store.others[$0] }) { store.remove(other) }
                             }
-                            TextField("New profile",text:$name)
-                            Button("Create profile") { store.use(Profile(name:name)); dismiss() }
-                                .disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                            TextField("New profile", text: $name)
+                            Button("Create profile") {
+                                store.use(Profile(name: name))
+                                dismiss()
+                            }
+                            .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }.navigationTitle("Local profiles")
-                    } label: { Label(store.profile.name,systemImage:"person.crop.circle") }
+                    } label: {
+                        Label(store.profile.name, systemImage: "person.crop.circle")
+                    }
                     if !store.prefs.server.isEmpty { NavigationLink("Invidious account") { AccountScreen() } }
-                    NavigationLink { SourceSettings() } label: { Label("Video source & Roku",systemImage:"tv") }
+                    NavigationLink {
+                        SourceSettings()
+                    } label: {
+                        Label("Video source & Roku", systemImage: "tv")
+                    }
                 }
                 Section("Appearance") {
-                    Picker("Theme",selection:$model.profile.preferences.theme) {
-                        ForEach(["Midnight","OLED","Dusk"],id:\.self) { Text($0) }
+                    Picker("Theme", selection: $model.profile.preferences.theme) {
+                        ForEach(["Midnight", "OLED", "Dusk"], id: \.self) { Text($0) }
                     }
-                    ColorChoice(title:"Accent",value:$model.profile.preferences.accent)
-                    Toggle("Reduce motion",isOn:$model.profile.preferences.reducedMotion)
+                    ColorChoice(title: "Accent", value: $model.profile.preferences.accent)
+                    Toggle("Reduce motion", isOn: $model.profile.preferences.reducedMotion)
                     NavigationLink("Home sections") {
                         List {
-                            ForEach(store.prefs.shelves,id:\.self) { shelf in
-                                Toggle(shelf.rawValue,isOn:Binding(get:{ !store.prefs.hidden.contains(shelf) },set:{ visible in
-                                    if visible { store.prefs.hidden.remove(shelf) } else { store.prefs.hidden.insert(shelf) }
-                                }))
-                            }.onMove { store.prefs.shelves.move(fromOffsets:$0,toOffset:$1) }
+                            ForEach(store.prefs.shelves, id: \.self) { shelf in
+                                Toggle(
+                                    shelf.rawValue,
+                                    isOn: Binding(
+                                        get: { !store.prefs.hidden.contains(shelf) },
+                                        set: { visible in
+                                            if visible {
+                                                store.prefs.hidden.remove(shelf)
+                                            } else {
+                                                store.prefs.hidden.insert(shelf)
+                                            }
+                                        }))
+                            }.onMove { store.prefs.shelves.move(fromOffsets: $0, toOffset: $1) }
                         }.toolbar { EditButton() }.navigationTitle("Home sections")
                     }
                 }
                 Section {
-                    Toggle("Autoplay next",isOn:$model.profile.preferences.autoplay)
-                    Toggle("Remember position",isOn:$model.profile.preferences.remember).disabled(!store.prefs.history)
-                    Picker("Playback speed",selection:$model.profile.preferences.speed) {
-                        ForEach([0.5,0.75,1,1.25,1.5,1.75,2],id:\.self) { Text("\($0.formatted())×") }
+                    Toggle("Autoplay next", isOn: $model.profile.preferences.autoplay)
+                    Toggle("Remember position", isOn: $model.profile.preferences.remember).disabled(
+                        !store.prefs.history)
+                    Picker("Playback speed", selection: $model.profile.preferences.speed) {
+                        ForEach([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], id: \.self) { Text("\($0.formatted())×") }
                     }
-                    Picker("Jump interval",selection:$model.profile.preferences.skip) {
-                        ForEach([5.0,10,15,30],id:\.self) { Text("\(Int($0)) seconds") }
+                    Picker("Jump interval", selection: $model.profile.preferences.skip) {
+                        ForEach([5.0, 10, 15, 30], id: \.self) { Text("\(Int($0)) seconds") }
                     }
                     NavigationLink("Progress bar") { BarSettings() }
-                    if !store.prefs.server.isEmpty { Toggle("Skip sponsorships",isOn:$model.profile.preferences.sponsor) }
-                } header: { Text("Player") } footer: {
-                    Text("The custom bar appears below seekable video. SponsorBlock is optional for native MP4 or HLS playback and receives video IDs when enabled.")
+                    if !store.prefs.server.isEmpty {
+                        Toggle("Skip sponsorships", isOn: $model.profile.preferences.sponsor)
+                    }
+                } header: {
+                    Text("Player")
+                } footer: {
+                    Text(
+                        "The custom bar appears below seekable video. SponsorBlock is optional for native MP4 or HLS playback and receives video IDs when enabled."
+                    )
                 }
                 Section("Privacy") {
-                    Toggle("Watch history",isOn:$model.profile.preferences.history)
-                    Toggle("Search history",isOn:$model.profile.preferences.searchHistory)
-                    Button("Clear watch and search history",role:.destructive) { reset = true }
+                    Toggle("Watch history", isOn: $model.profile.preferences.history)
+                    Toggle("Search history", isOn: $model.profile.preferences.searchHistory)
+                    Button("Clear watch and search history", role: .destructive) { reset = true }
                 }
                 Section {
-                    Button { bunny = true } label: { Label("Bunny Hop",systemImage:"hare.fill") }
-                    Link("HomePlay for iPhone · 0.1.0",destination:URL(string:"https://github.com/JacobNuggetGuy/HomePlay-iOS")!)
-                    Link("Based on Playlet · AGPL v3",destination:URL(string:"https://github.com/iBicha/playlet")!)
-                } footer: { Text("Independent app. Likes and dislikes are local. Follows sync only with a connected Invidious account. No Google sign-in.") }
+                    Button {
+                        bunny = true
+                    } label: {
+                        Label("Bunny Hop", systemImage: "hare.fill")
+                    }
+                    Link(
+                        "HomePlay for iPhone · 0.1.0",
+                        destination: URL(string: "https://github.com/JacobNuggetGuy/HomePlay-iOS")!)
+                    Link("Based on Playlet · AGPL v3", destination: URL(string: "https://github.com/iBicha/playlet")!)
+                } footer: {
+                    Text(
+                        "Independent app. Likes and dislikes are local. Follows sync only with a connected Invidious account. No Google sign-in."
+                    )
+                }
             }.navigationTitle("Settings").toolbar { Button("Done") { dismiss() } }
-            .confirmationDialog("Clear history and resume points?",isPresented:$reset) {
-                Button("Clear history",role:.destructive) { store.library.history = []; store.library.searches = []; store.library.resume = [:]; store.library.recent = [] }
-            }
-            .sheet(isPresented:$bunny) { BunnyHop() }
+                .confirmationDialog("Clear history and resume points?", isPresented: $reset) {
+                    Button("Clear history", role: .destructive) {
+                        store.library.history = []
+                        store.library.searches = []
+                        store.library.resume = [:]
+                        store.library.recent = []
+                    }
+                }
+                .sheet(isPresented: $bunny) { BunnyHop() }
         }
     }
 }
@@ -163,31 +242,43 @@ struct SourceSettings: View {
     var body: some View {
         Form {
             Section {
-                TextField("https://your.instance",text:$server).keyboardType(.URL)
+                TextField("https://your.instance", text: $server).keyboardType(.URL)
                 Button("Use built-in source") { server = "" }
-            } header: { Text("Invidious server • optional") } footer: {
-                Text("Leave empty for public YouTube results and embedded playback. Your chosen server receives searches and video requests. Changing servers disconnects your account. Only use a server you trust.")
+            } header: {
+                Text("Invidious server • optional")
+            } footer: {
+                Text(
+                    "Leave empty for public YouTube results and embedded playback. Your chosen server receives searches and video requests. Changing servers disconnects your account. Only use a server you trust."
+                )
             }
-            if Bundle.main.object(forInfoDictionaryKey:"NSLocalNetworkUsageDescription") != nil {
+            if Bundle.main.object(forInfoDictionaryKey: "NSLocalNetworkUsageDescription") != nil {
                 Section {
-                    TextField("192.168.1.20:8888",text:$roku).keyboardType(.numbersAndPunctuation)
-                } header: { Text("HomePlay on Roku") } footer: {
-                    Text("Enter the address shown under Remote. The phone and Roku must be on the same trusted Wi-Fi. Play and queue commands travel over local HTTP.")
+                    TextField("192.168.1.20:8888", text: $roku).keyboardType(.numbersAndPunctuation)
+                } header: {
+                    Text("HomePlay on Roku")
+                } footer: {
+                    Text(
+                        "Enter the address shown under Remote. The phone and Roku must be on the same trusted Wi-Fi. Play and queue commands travel over local HTTP."
+                    )
                 }
             }
             if let error { Text(error).foregroundStyle(.red) }
             Button("Save") {
                 do {
-                    let address = server.trimmingCharacters(in:.whitespacesAndNewlines)
+                    let address = server.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !address.isEmpty { _ = try Server.url(address) }
                     if !roku.isEmpty { _ = try Server.local(roku) }
                     if address != store.prefs.server && store.account != nil { try store.disconnect() }
-                    store.prefs.server = address; store.prefs.roku = roku
+                    store.prefs.server = address
+                    store.prefs.roku = roku
                     dismiss()
                 } catch { self.error = error.localizedDescription }
             }
         }.textInputAutocapitalization(.never).autocorrectionDisabled().navigationTitle("Connections")
-            .onAppear { server = store.prefs.server; roku = store.prefs.roku }
+            .onAppear {
+                server = store.prefs.server
+                roku = store.prefs.roku
+            }
     }
 }
 
@@ -197,24 +288,25 @@ struct BunnyHop: View {
     @State private var game = Hop()
     var body: some View {
         NavigationStack {
-            VStack(spacing:30) {
+            VStack(spacing: 30) {
                 Text("Score  \(game.score)").font(.title.bold().monospacedDigit())
                 GeometryReader { g in
-                    ZStack(alignment:.bottomLeading) {
-                        Rectangle().fill(store.accent).frame(height:4)
-                        Image(systemName:"hare.fill").font(.system(size:36)).foregroundStyle(store.accent)
-                            .scaleEffect(x:-1,y:1).offset(x:38,y:-4-game.height)
-                        RoundedRectangle(cornerRadius:5).fill(.white).frame(width:21,height:28).offset(x:game.x)
-                    }.frame(maxHeight:.infinity,alignment:.bottom)
-                }.frame(height:180).clipped()
-                Text(game.active ? "Tap to jump" : (game.score > 0 ? "Tap to play again":"Tap to start")).font(.headline)
-            }.frame(maxWidth:.infinity,maxHeight:.infinity).contentShape(Rectangle())
+                    ZStack(alignment: .bottomLeading) {
+                        Rectangle().fill(store.accent).frame(height: 4)
+                        Image(systemName: "hare.fill").font(.system(size: 36)).foregroundStyle(store.accent)
+                            .scaleEffect(x: -1, y: 1).offset(x: 38, y: -4 - game.height)
+                        RoundedRectangle(cornerRadius: 5).fill(.white).frame(width: 21, height: 28).offset(x: game.x)
+                    }.frame(maxHeight: .infinity, alignment: .bottom)
+                }.frame(height: 180).clipped()
+                Text(game.active ? "Tap to jump" : (game.score > 0 ? "Tap to play again" : "Tap to start")).font(
+                    .headline)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
                 .onTapGesture { game.jump() }
                 .accessibilityAction { game.jump() }
                 .background(CanvasBackground()).navigationTitle("Bunny Hop").toolbar { Button("Done") { dismiss() } }
-                .task(id:game.active) {
+                .task(id: game.active) {
                     while game.active && !Task.isCancelled {
-                        do { try await Task.sleep(for:.milliseconds(16)) } catch { break }
+                        do { try await Task.sleep(for: .milliseconds(16)) } catch { break }
                         game.tick()
                     }
                 }

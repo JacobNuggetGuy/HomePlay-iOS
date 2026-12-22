@@ -30,3 +30,13 @@ sleep 14
 kill -0 "$pid"
 xcrun simctl io "$device" screenshot .build/Home.png
 echo "::notice::HomePlay remained running after launch on $(xcrun simctl list devices booted | grep iPhone | head -1)."
+data=$(xcrun simctl get_app_container "$device" com.jacobnuggetguy.homeplay data)
+python3 - "$data" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1]) / "Library/Application Support/HomePlay/library.json"
+recent = json.loads(path.read_text())[0]["library"]["recent"] if path.exists() else []
+if recent:
+    print(f"::notice::Simulator saved {len(recent)} Home feed IDs.")
+else:
+    print("::notice::No feed sample saved at capture time. Live data not confirmed.")
+PY

@@ -1,5 +1,5 @@
-import SwiftUI
 import AVKit
+import SwiftUI
 import WebKit
 
 @MainActor @Observable
@@ -28,56 +28,69 @@ final class Playback {
     func setSpeed(_ value: Double) {
         speed = value
         av.defaultRate = Float(value)
-        if native && playing { av.rate = Float(value) }
-        else { command("setPlaybackRate(\(value))") }
+        if native && playing { av.rate = Float(value) } else { command("setPlaybackRate(\(value))") }
     }
     func command(_ call: String) {
-        web?.evaluateJavaScript("if(window.player && player.getPlayerState){player.\(call);}",completionHandler:nil)
+        web?.evaluateJavaScript("if(window.player && player.getPlayerState){player.\(call);}", completionHandler: nil)
     }
     func toggle() {
-        if ended { seek(0); resume(); return }
+        if ended {
+            seek(0)
+            resume()
+            return
+        }
         if playing { pause() } else { resume() }
     }
     func pause() {
         if native { av.pause() } else { command("pauseVideo()") }
     }
     func resume() {
-        if native { av.playImmediately(atRate:Float(speed)) } else { command("playVideo()") }
+        if native { av.playImmediately(atRate: Float(speed)) } else { command("playVideo()") }
     }
     func seek(_ value: Double) {
         guard value.isFinite else { return }
-        position = min(duration > 0 ? duration:value,max(0,value))
+        position = min(duration > 0 ? duration : value, max(0, value))
         ended = false
-        if native { av.seek(to:CMTime(seconds:position,preferredTimescale:600)) }
-        else { command("seekTo(\(position), true)") }
+        if native {
+            av.seek(to: CMTime(seconds: position, preferredTimescale: 600))
+        } else {
+            command("seekTo(\(position), true)")
+        }
     }
     func open(_ source: Stream) {
         let keepPlaying = playing || !started
         pause()
-        stream = source; ready = false; error = nil; ended = false
-        av.replaceCurrentItem(with:AVPlayerItem(url:source.url))
+        stream = source
+        ready = false
+        error = nil
+        ended = false
+        av.replaceCurrentItem(with: AVPlayerItem(url: source.url))
         av.defaultRate = Float(speed)
         if position > 0 { seek(position) }
         if keepPlaying { av.play() }
     }
     func stop() {
         pause()
-        av.replaceCurrentItem(with:nil)
+        av.replaceCurrentItem(with: nil)
         web?.stopLoading()
         web = nil
         generation = UUID()
     }
     func record(_ store: Store) {
         guard let video, profileID == store.profile.id, started, store.prefs.history else { return }
-        store.library.record(video,time:position,length:duration,remember:store.prefs.remember,finished:ended)
+        store.library.record(video, time: position, length: duration, remember: store.prefs.remember, finished: ended)
         lastSaved = position
     }
     func tick(_ store: Store) {
         if native, let item = av.currentItem {
-            if item.status == .failed { error = "Stream failed. Choose another quality or try the YouTube player."; return }
+            if item.status == .failed {
+                error = "Stream failed. Choose another quality or try the YouTube player."
+                return
+            }
             ready = item.status == .readyToPlay
             playing = av.timeControlStatus == .playing
-            let t = av.currentTime().seconds, length = item.duration.seconds
+            let t = av.currentTime().seconds
+            let length = item.duration.seconds
             if ready && t.isFinite && t >= 0 { position = t }
             if length.isFinite && length > 0 { duration = length }
             if playing, let skip = ranges.first(where: { $0.contains(position) && position < $0.upperBound - 0.1 }) {
@@ -97,75 +110,99 @@ struct NativeVideo: UIViewControllerRepresentable {
         view.allowsPictureInPicturePlayback = true
         return view
     }
-    func updateUIViewController(_ controller: AVPlayerViewController,context:Context) {}
-    static func dismantleUIViewController(_ controller: AVPlayerViewController,coordinator:()) { controller.player = nil }
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {}
+    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: ()) {
+        controller.player = nil
+    }
 }
 
 struct EmbeddedVideo: UIViewRepresentable {
     let key: String
     let playback: Playback
     func makeCoordinator() -> Bridge { Bridge(playback) }
-    func makeUIView(context:Context) -> WKWebView {
+    func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .nonPersistent()
-        config.userContentController.add(context.coordinator,name:"watch")
-        let view = WKWebView(frame:.zero,configuration:config)
+        config.userContentController.add(context.coordinator, name: "watch")
+        let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         view.scrollView.isScrollEnabled = false
         view.isOpaque = false
         playback.web = view
-        guard Entry.valid(key), key.count == 11 else { playback.error = "Invalid video ID."; return view }
+        guard Entry.valid(key), key.count == 11 else {
+            playback.error = "Invalid video ID."
+            return view
+        }
         let origin = "https://" + (Bundle.main.bundleIdentifier ?? "com.jacobnuggetguy.homeplay").lowercased()
         let html = """
-        <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-        <style>html,body,#player{margin:0;width:100%;height:100%;background:black}</style>
-        <div id="player"></div><script>
-        var player, timer;
-        const report = data => window.webkit.messageHandlers.watch.postMessage(data);
-        function onYouTubeIframeAPIReady(){
-          player=new YT.Player('player',{videoId:'\(key)',width:'100%',height:'100%',
-            playerVars:{playsinline:1,controls:1,autoplay:1,start:\(Int(playback.position)),origin:'\(origin)'},
-            events:{
-              onReady:()=>{report({ready:true});player.playVideo();},
-              onError:e=>report({error:e.data}),
-              onStateChange:e=>{
-                const send=()=>report({state:e.data,time:player.getCurrentTime()||0,duration:player.getDuration()||0});
-                clearInterval(timer); send(); if(e.data===1)timer=setInterval(send,1000);
-              }
-            }});
-        }
-        </script><script src="https://www.youtube.com/iframe_api"></script>
-        """
-        view.loadHTMLString(html,baseURL:URL(string:origin + "/"))
+            <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>html,body,#player{margin:0;width:100%;height:100%;background:black}</style>
+            <div id="player"></div><script>
+            var player, timer;
+            const report = data => window.webkit.messageHandlers.watch.postMessage(data);
+            function onYouTubeIframeAPIReady(){
+              player=new YT.Player('player',{videoId:'\(key)',width:'100%',height:'100%',
+                playerVars:{playsinline:1,controls:1,autoplay:1,start:\(Int(playback.position)),origin:'\(origin)'},
+                events:{
+                  onReady:()=>{report({ready:true});player.playVideo();},
+                  onError:e=>report({error:e.data}),
+                  onStateChange:e=>{
+                    const send=()=>report({state:e.data,time:player.getCurrentTime()||0,duration:player.getDuration()||0});
+                    clearInterval(timer); send(); if(e.data===1)timer=setInterval(send,1000);
+                  }
+                }});
+            }
+            </script><script src="https://www.youtube.com/iframe_api"></script>
+            """
+        view.loadHTMLString(html, baseURL: URL(string: origin + "/"))
         return view
     }
-    func updateUIView(_ webView:WKWebView,context:Context) {}
+    func updateUIView(_ webView: WKWebView, context: Context) {}
     static func dismantleUIView(_ webView: WKWebView, coordinator: Bridge) {
-        webView.configuration.userContentController.removeScriptMessageHandler(forName:"watch")
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "watch")
         webView.navigationDelegate = nil
         webView.stopLoading()
-        webView.loadHTMLString("",baseURL:nil)
+        webView.loadHTMLString("", baseURL: nil)
     }
     @MainActor final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         weak var session: Playback?
         init(_ session: Playback) { self.session = session }
-        func userContentController(_ userContentController: WKUserContentController,didReceive message: WKScriptMessage) {
-            guard let s = session, !s.native, s.web === message.webView, message.frameInfo.isMainFrame,let payload = message.body as? JSON else { return }
-            if payload["ready"] != nil { s.ready = true; s.error = nil; s.setSpeed(s.speed) }
-            if let code = payload["error"] as? Int { s.error = "YouTube couldn’t embed this video (\(code)). Open it in YouTube instead." }
+        func userContentController(
+            _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
+        ) {
+            guard let s = session, !s.native, s.web === message.webView, message.frameInfo.isMainFrame,
+                let payload = message.body as? JSON
+            else { return }
+            if payload["ready"] != nil {
+                s.ready = true
+                s.error = nil
+                s.setSpeed(s.speed)
+            }
+            if let code = payload["error"] as? Int {
+                s.error = "YouTube couldn’t embed this video (\(code)). Open it in YouTube instead."
+            }
             if let state = payload["state"] as? Int {
                 s.playing = state == 1
-                if state == 1 { s.started = true; s.ended = false }
+                if state == 1 {
+                    s.started = true
+                    s.ended = false
+                }
                 if let value = payload["time"] as? Double, value.isFinite && value >= 0 { s.position = value }
                 if let value = payload["duration"] as? Double, value.isFinite && value > 0 { s.duration = value }
                 if state == 0 && s.started { s.ended = true }
             }
         }
-        func webView(_ webView: WKWebView,decidePolicyFor action: WKNavigationAction,decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            if action.targetFrame?.isMainFrame == true && action.navigationType == .linkActivated { decisionHandler(.cancel) }
-            else { decisionHandler(.allow) }
+        func webView(
+            _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        ) {
+            if action.targetFrame?.isMainFrame == true && action.navigationType == .linkActivated {
+                decisionHandler(.cancel)
+            } else {
+                decisionHandler(.allow)
+            }
         }
     }
 }

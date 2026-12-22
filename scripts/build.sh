@@ -11,5 +11,7 @@ cp Info.plist "$app/"
 cp docs/Icon-120.png "$app/Icon@2x.png"
 cp docs/Icon-180.png "$app/Icon@3x.png"
 plutil -lint "$app/Info.plist"
-(cd dist && zip -qry HomePlay-unsigned.ipa Payload)
-zip -qj dist/HomePlay-source.zip src/*.swift
+(cd dist && zip -qry -FS HomePlay-unsigned.ipa Payload/HomePlay.app)
+zip -qj -FS dist/HomePlay-source.zip src/*.swift
+unzip -tq dist/HomePlay-source.zip
+unzip -tq dist/HomePlay-unsigned.ipa
