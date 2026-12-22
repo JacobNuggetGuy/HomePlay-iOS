@@ -222,3 +222,25 @@ struct Server {
         return url
     }
 }
+
+struct Hop {
+    var active = false
+    var score = 0
+    var height = 0.0
+    var x = 350.0
+    var velocity = 0.0
+    var buffer = 0
+    mutating func jump() {
+        if !active { self = Hop(active:true) }
+        if height <= 0 { velocity = 10 } else { buffer = 8 }
+    }
+    mutating func tick() {
+        height = max(0,height + velocity)
+        velocity -= 0.52
+        if height == 0 { velocity = buffer > 0 ? 10:0; buffer = 0 }
+        buffer = max(0,buffer-1)
+        x -= min(6,3.5 + Double(score)*0.12)
+        if x < 72 && x > 22 && height < 24 { active = false }
+        if x < -22 { x = Double.random(in:335...440); score += 1 }
+    }
+}
