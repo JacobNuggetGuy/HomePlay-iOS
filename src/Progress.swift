@@ -5,15 +5,31 @@ import UniformTypeIdentifiers
 struct ColorChoice: View {
     let title: String
     @Binding var value: String
+    @Environment(Store.self) var store
+    func dot(_ name: String) -> some View {
+        Circle().fill(name == "Accent" ? store.accent : Palette.color(name))
+            .frame(width: 23, height: 23).overlay(Circle().stroke(.white.opacity(0.3)))
+    }
     var body: some View {
-        Picker(title, selection: $value) {
-            if title != "Accent" { Text("Accent").tag("Accent") }
-            ForEach(Palette.colors.map { $0.0 }, id: \.self) { name in
-                Label {
-                    Text(name)
-                } icon: {
-                    Image(systemName: "circle.fill").foregroundStyle(Palette.color(name))
-                }
+        NavigationLink {
+            List((title == "Accent" ? [] : ["Accent"]) + Palette.colors.map { $0.0 }, id: \.self) { name in
+                Button {
+                    value = name
+                } label: {
+                    HStack {
+                        dot(name)
+                        Text(name).foregroundStyle(.primary)
+                        Spacer()
+                        if value == name { Image(systemName: "checkmark") }
+                    }.frame(minHeight: 40).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityAddTraits(value == name ? .isSelected : [])
+            }.navigationTitle(title)
+        } label: {
+            HStack {
+                Text(title)
+                Spacer()
+                dot(value)
+                Text(value).foregroundStyle(.secondary)
             }
         }
     }

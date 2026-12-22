@@ -23,6 +23,19 @@ final class Playback {
     var details: Details?
     var chapters: [Chapter] = []
     var notice: String?
+    var sponsorStatus: String?
+    var buffering = false
+    var blocked = false
+    var muted = false
+    func toggleMute() {
+        muted.toggle()
+        av.isMuted = muted
+        command(muted ? "mute()" : "unMute()")
+    }
+    func captionOptions(_ group: AVMediaSelectionGroup, _ option: AVMediaSelectionOption?) {
+        av.currentItem?.select(option, in: group)
+    }
+    var subtitleGroup: AVMediaSelectionGroup?
     var native: Bool { stream != nil }
 
     func setSpeed(_ value: Double) {
@@ -64,7 +77,13 @@ final class Playback {
         ready = false
         error = nil
         ended = false
-        av.replaceCurrentItem(with: AVPlayerItem(url: source.url))
+        let item = AVPlayerItem(url: source.url)
+        subtitleGroup = nil
+        av.replaceCurrentItem(with: item)
+        Task { [weak self] in
+            let group = try? await item.asset.loadMediaSelectionGroup(for: .legible)
+            if self?.av.currentItem === item { self?.subtitleGroup = group }
+        }
         av.defaultRate = Float(speed)
         if position > 0 { seek(position) }
         if keepPlaying { av.play() }
@@ -88,6 +107,7 @@ final class Playback {
                 return
             }
             ready = item.status == .readyToPlay
+            buffering = av.timeControlStatus == .waitingToPlayAtSpecifiedRate
             playing = av.timeControlStatus == .playing
             let t = av.currentTime().seconds
             let length = item.duration.seconds
@@ -95,6 +115,7 @@ final class Playback {
             if length.isFinite && length > 0 { duration = length }
             if playing, let skip = ranges.first(where: { $0.contains(position) && position < $0.upperBound - 0.1 }) {
                 seek(skip.upperBound)
+                sponsorStatus = "Sponsor skipped"
             }
         }
         if playing { started = true }
@@ -106,6 +127,7 @@ struct NativeVideo: UIViewControllerRepresentable {
     let player: AVPlayer
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let view = AVPlayerViewController()
+        view.showsPlaybackControls = false
         view.player = player
         view.allowsPictureInPicturePlayback = true
         return view
@@ -144,7 +166,7 @@ struct EmbeddedVideo: UIViewRepresentable {
             const report = data => window.webkit.messageHandlers.watch.postMessage(data);
             function onYouTubeIframeAPIReady(){
               player=new YT.Player('player',{videoId:'\(key)',width:'100%',height:'100%',
-                playerVars:{playsinline:1,controls:1,autoplay:1,start:\(Int(playback.position)),origin:'\(origin)'},
+                playerVars:{playsinline:1,controls:0,fs:0,autoplay:1,start:\(Int(playback.position)),origin:'\(origin)'},
                 events:{
                   onReady:()=>{report({ready:true});player.playVideo();},
                   onError:e=>report({error:e.data}),
@@ -179,11 +201,13 @@ struct EmbeddedVideo: UIViewRepresentable {
                 s.ready = true
                 s.error = nil
                 s.setSpeed(s.speed)
+                if s.muted { s.command("mute()") }
             }
             if let code = payload["error"] as? Int {
                 s.error = "YouTube couldn’t embed this video (\(code)). Open it in YouTube instead."
             }
             if let state = payload["state"] as? Int {
+                s.buffering = state == 3
                 s.playing = state == 1
                 if state == 1 {
                     s.started = true

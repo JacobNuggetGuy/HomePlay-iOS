@@ -147,6 +147,11 @@ struct SettingsScreen: View {
                     } label: {
                         Label(store.profile.name, systemImage: "person.crop.circle")
                     }
+                    NavigationLink {
+                        YouTubeAccount()
+                    } label: {
+                        Label("YouTube account", systemImage: "play.rectangle")
+                    }
                     if !store.prefs.server.isEmpty { NavigationLink("Invidious account") { AccountScreen() } }
                     NavigationLink {
                         SourceSettings()
@@ -189,14 +194,18 @@ struct SettingsScreen: View {
                         ForEach([5.0, 10, 15, 30], id: \.self) { Text("\(Int($0)) seconds") }
                     }
                     NavigationLink("Progress bar") { BarSettings() }
+                    Toggle("SponsorBlock", isOn: $model.profile.preferences.sponsor)
                     if !store.prefs.server.isEmpty {
-                        Toggle("Skip sponsorships", isOn: $model.profile.preferences.sponsor)
+                        Toggle(
+                            "Require a direct stream",
+                            isOn: Binding(get: { store.prefs.nativeOnly == true }, set: { store.prefs.nativeOnly = $0 })
+                        )
                     }
                 } header: {
                     Text("Player")
                 } footer: {
                     Text(
-                        "The custom bar appears below seekable video. SponsorBlock is optional for native MP4 or HLS playback and receives video IDs when enabled."
+                        "SponsorBlock skips sponsor segments on direct Invidious MP4 or HLS streams and receives video IDs when enabled. Require a direct stream to prevent fallback to the YouTube embed."
                     )
                 }
                 Section("Privacy") {
@@ -211,12 +220,12 @@ struct SettingsScreen: View {
                         Label("Bunny Hop", systemImage: "hare.fill")
                     }
                     Link(
-                        "HomePlay for iPhone · 0.1.0",
+                        "HomePlay for iPhone · 1.1.0",
                         destination: URL(string: "https://github.com/JacobNuggetGuy/HomePlay-iOS")!)
                     Link("Based on Playlet · AGPL v3", destination: URL(string: "https://github.com/iBicha/playlet")!)
                 } footer: {
                     Text(
-                        "Independent app. Likes and dislikes are local. Follows sync only with a connected Invidious account. No Google sign-in."
+                        "Independent app. Likes and dislikes are local. Follows sync only with a connected Invidious account. YouTube subscription access is read-only."
                     )
                 }
             }.navigationTitle("Settings").toolbar { Button("Done") { dismiss() } }
@@ -234,6 +243,7 @@ struct SettingsScreen: View {
 }
 
 struct SourceSettings: View {
+    var rokuOnly = false
     @Environment(Store.self) var store
     @Environment(\.dismiss) var dismiss
     @State private var server = ""
@@ -241,15 +251,17 @@ struct SourceSettings: View {
     @State private var error: String?
     var body: some View {
         Form {
-            Section {
-                TextField("https://your.instance", text: $server).keyboardType(.URL)
-                Button("Use built-in source") { server = "" }
-            } header: {
-                Text("Invidious server • optional")
-            } footer: {
-                Text(
-                    "Leave empty for public YouTube results and embedded playback. Your chosen server receives searches and video requests. Changing servers disconnects your account. Only use a server you trust."
-                )
+            if !rokuOnly {
+                Section {
+                    TextField("https://your.instance", text: $server).keyboardType(.URL)
+                    Button("Use built-in source") { server = "" }
+                } header: {
+                    Text("Invidious server • optional")
+                } footer: {
+                    Text(
+                        "Leave empty for public YouTube results and embedded playback. Your chosen server receives searches and video requests. Changing servers disconnects your account. Only use a server you trust."
+                    )
+                }
             }
             if Bundle.main.object(forInfoDictionaryKey: "NSLocalNetworkUsageDescription") != nil {
                 Section {
@@ -261,6 +273,10 @@ struct SourceSettings: View {
                         "Enter the address shown under Remote. The phone and Roku must be on the same trusted Wi-Fi. Play and queue commands travel over local HTTP."
                     )
                 }
+            } else {
+                Text(
+                    "Install the GitHub release IPA for local network access. The source-only BuildBox template omits the Roku permission."
+                )
             }
             if let error { Text(error).foregroundStyle(.red) }
             Button("Save") {

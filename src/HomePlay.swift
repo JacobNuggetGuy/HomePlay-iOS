@@ -117,7 +117,10 @@ final class Store {
     }
     func remove(_ other: Profile) {
         guard other.id != profile.id else { return }
-        do { try Credentials.clear(other.id) } catch {
+        do {
+            try Credentials.clear(other.id)
+            try Credentials.clear(other.id, google: true)
+        } catch {
             self.error = error.localizedDescription
             return
         }

@@ -203,6 +203,8 @@ struct Preferences: Codable {
     var server = ""
     var roku = ""
     var sponsor = false
+    var nativeOnly: Bool?
+    var googleClient: String?
 }
 struct Bar: Codable {
     var played = "Accent"
@@ -232,6 +234,9 @@ struct Server {
         return url
     }
     static func local(_ address: String) throws -> URL {
+        let cleaned = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = cleaned.hasPrefix("http://") ? String(cleaned.dropFirst(7)) : cleaned
+        let address = raw.hasSuffix("/") ? String(raw.dropLast()) : raw
         let parts = address.split(separator: ":", omittingEmptySubsequences: false)
         guard let host = parts.first, parts.count <= 2 else { throw Problem.roku }
         let nums = host.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }

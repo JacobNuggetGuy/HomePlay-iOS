@@ -7,15 +7,16 @@ enum Credentials {
         var status: OSStatus
         var errorDescription: String? { "Keychain access failed (\(status)). Check the app’s signing profile." }
     }
-    static func query(_ id: UUID) -> [String: Any] {
+    static func query(_ id: UUID, google: Bool) -> [String: Any] {
         [
-            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "HomePlay.Invidious",
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: google ? "HomePlay.YouTube" : "HomePlay.Invidious",
             kSecAttrAccount as String: id.uuidString,
         ]
     }
-    static func read(_ id: UUID, server: String) -> String? {
+    static func read(_ id: UUID, server: String, google: Bool = false) -> String? {
         guard !server.isEmpty else { return nil }
-        var q = query(id)
+        var q = query(id, google: google)
         q[kSecReturnData as String] = true
         var value: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &value) == errSecSuccess, let data = value as? Data,
@@ -23,12 +24,12 @@ enum Credentials {
         else { return nil }
         return record["token"]
     }
-    static func clear(_ id: UUID) throws {
-        let status = SecItemDelete(query(id) as CFDictionary)
+    static func clear(_ id: UUID, google: Bool = false) throws {
+        let status = SecItemDelete(query(id, google: google) as CFDictionary)
         if status != errSecSuccess && status != errSecItemNotFound { throw Failure(status: status) }
     }
-    static func save(_ id: UUID, server: String, token: String) throws {
-        var q = query(id)
+    static func save(_ id: UUID, server: String, token: String, google: Bool = false) throws {
+        var q = query(id, google: google)
         q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         q[kSecValueData as String] = try JSONEncoder().encode(["server": server, "token": token])
         let status = SecItemAdd(q as CFDictionary, nil)
@@ -36,7 +37,7 @@ enum Credentials {
     }
 }
 
-private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void

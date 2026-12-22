@@ -238,6 +238,13 @@ struct Following: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
+                if store.prefs.googleClient != nil {
+                    NavigationLink {
+                        YouTubeSubscriptions()
+                    } label: {
+                        Label("YouTube subscriptions", systemImage: "play.rectangle.fill")
+                    }
+                }
                 CreatorRail()
                 if let failure = store.remoteFailure {
                     Retry(message: failure) { Task { await store.syncFollows() } }
