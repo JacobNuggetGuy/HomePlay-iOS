@@ -1,5 +1,11 @@
 # HomePlay for iPhone
 
+## 1.1.0 · Build 2
+
+- Unified transport controls, direct-stream preference, SponsorBlock status and in-player Roku setup.
+- Optional read-only YouTube subscriptions through system OAuth and device Keychain.
+- Individually colored accent and progress swatches. See [setup and limitations](docs/v1.1.0.md).
+
 ## 0.1.0 · Build 1
 
 First standalone iOS port, based on Roku 0.48.26. No change to the Roku version.

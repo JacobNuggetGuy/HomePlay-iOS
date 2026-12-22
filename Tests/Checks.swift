@@ -30,6 +30,8 @@ import Foundation
         precondition(Chapter.parse("0:00 One\n1:90 Wrong\n0:50 New\n00:03 Old").map(\.time) == [0, 50])
         precondition((try? Server.local("192.168.0.1:8888"))?.port == 8888)
         precondition((try? Server.local("192.168.0.1@host")) == nil)
+        precondition((try? Server.local(" http://192.168.1.25:8888/ "))?.host == "192.168.1.25")
+        precondition((try? Server.local("http://192.168.1.25:8888/other")) == nil)
         precondition((try? Server.local("8.8.8.8")) == nil)
         precondition((try? Server.url("https://user:pass@host")) == nil)
         let row: JSON = [
