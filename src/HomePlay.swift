@@ -193,7 +193,6 @@ struct CanvasBackground: View {
 struct Root: View {
     @Environment(Store.self) var store
     @State private var settings = false
-    @Environment(\.accessibilityReduceMotion) var systemReduced
     var body: some View {
         @Bindable var model = store
         TabView(selection: $model.tab) {
@@ -208,7 +207,6 @@ struct Root: View {
         .sheet(isPresented: Binding(get: { store.now != nil }, set: { if !$0 { store.now = nil } })) {
             PlayerSheet()
         }
-        .environment(\.accessibilityReduceMotion, systemReduced || store.prefs.reducedMotion)
         .tint(store.accent).preferredColorScheme(.dark)
         .alert("HomePlay", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("OK") { store.error = nil }

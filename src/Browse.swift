@@ -148,7 +148,7 @@ struct Home: View {
     }
     func chip(_ label: String, _ shelf: Shelf?) -> some View {
         Button {
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { filter = shelf }
+            withAnimation(reduceMotion || store.prefs.reducedMotion ? nil : .easeOut(duration: 0.18)) { filter = shelf }
             pageError = nil
         } label: {
             Text(label).font(.subheadline.weight(.semibold)).padding(.horizontal, 15).frame(minHeight: 38)

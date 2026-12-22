@@ -15,7 +15,13 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: scripts/check.sh
-      - run: scripts/build.sh
+      - name: Package iPhone and BuildBox archives
+        shell: bash
+        run: |
+          if ! scripts/build.sh 2>&1 | tee .build/compile.log; then
+            grep -E 'error:|zip error' .build/compile.log | head -15 | sed 's/^/::error::/' || true
+            exit 1
+          fi
       - uses: actions/upload-artifact@v6
         with:
           name: app-ipa
