@@ -81,26 +81,86 @@ enum GoogleError: String, LocalizedError {
         guard let http = response as? HTTPURLResponse else { throw GoogleError.session }
         return (data, http)
     }
-    static func channels(client: String, id: UUID, page: String?) async throws -> Page {
+    static func access(client: String, id: UUID) async throws -> String {
         guard let refresh = Credentials.read(id, server: client, google: true) else { throw GoogleError.expired }
         let reply = try await tokens(["client_id": client, "grant_type": "refresh_token", "refresh_token": refresh])
         guard let access = reply["access_token"] as? String else { throw GoogleError.expired }
-        var params = ["part": "snippet", "mine": "true", "maxResults": "50", "order": "alphabetical"]
-        params["pageToken"] = page
+        return access
+    }
+    static func get(_ endpoint: String, _ args: [String: String], token: String) async throws -> JSON {
         var request = URLRequest(
-            url: URL(string: "https://www.googleapis.com/youtube/v3/subscriptions")!.appending(
-                queryItems: params.map { URLQueryItem(name: $0.key, value: $0.value) }))
-        request.setValue("Bearer " + access, forHTTPHeaderField: "Authorization")
+            url: URL(string: "https://youtube.googleapis.com/youtube/v3/")!.appendingPathComponent(endpoint).appending(
+                queryItems: args.map { URLQueryItem(name: $0.key, value: $0.value) }))
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.setValue(Bundle.main.bundleIdentifier, forHTTPHeaderField: "X-Ios-Bundle-Identifier")
         let (data, response) = try await send(request)
-        guard response.statusCode == 200 else { throw HTTPFailure(code: response.statusCode) }
+        guard response.statusCode == 200 else { throw YouTubeFailure(response.statusCode, data) }
         guard let root = try JSONSerialization.jsonObject(with: data) as? JSON else { throw Problem.format }
-        let entries = root.rows("items").map { item in
-            let s = item.field("snippet")
-            return Entry(
-                kind: .channel, key: s.field("resourceId").str("channelId"), title: s.str("title"),
-                image: secureURL(s.field("thumbnails").field("medium").str("url")))
+        return root
+    }
+    static func subscriptions(_ token: String, page: String?) async throws -> Page {
+        var params = ["part": "snippet", "mine": "true", "maxResults": "50", "order": "relevance"]
+        params["pageToken"] = page
+        let root = try await get("subscriptions", params, token: token)
+        return Page(
+            items: root.rows("items").compactMap { YouTubeData.channel($0, mine: false) }.unique(),
+            next: root["nextPageToken"] as? String)
+    }
+    static func channels(client: String, id: UUID, page: String?) async throws -> Page {
+        try await subscriptions(access(client: client, id: id), page: page)
+    }
+}
+
+extension Store {
+    func syncYouTube() async {
+        let request = UUID()
+        googleRequest = request
+        youtubeError = nil
+        youtubeBusy = false
+        guard let client = prefs.googleClient else {
+            youtubeVideos = []
+            youtubeChannels = []
+            return
         }
-        return Page(items: entries.unique(), next: root["nextPageToken"] as? String)
+        let id = profile.id
+        func active() -> Bool {
+            googleRequest == request && profile.id == id && prefs.googleClient == client && !Task.isCancelled
+        }
+        youtubeBusy = true
+        defer { if googleRequest == request { youtubeBusy = false } }
+        do {
+            let token = try await GoogleLogin.access(client: client, id: id)
+            guard active() else { return }
+            do {
+                let mine = try await GoogleLogin.get("channels", ["part": "snippet", "mine": "true"], token: token)
+                guard active() else { return }
+                profile.youtubeChannel = mine.rows("items").compactMap { YouTubeData.channel($0, mine: true) }.first
+            } catch { if active() { youtubeError = error.localizedDescription } }
+            let subscriptions = try await GoogleLogin.subscriptions(token, page: nil)
+            guard active() else { return }
+            youtubeChannels = subscriptions.items
+            let sample = Array(youtubeChannels.prefix(8))
+            guard !sample.isEmpty else {
+                youtubeVideos = []
+                return
+            }
+            let channels = try await GoogleLogin.get(
+                "channels", ["part": "contentDetails", "id": sample.map(\.key).joined(separator: ",")], token: token)
+            var clips: [(String, Entry)] = []
+            for row in channels.rows("items") {
+                guard active() else { return }
+                let list = row.field("contentDetails").field("relatedPlaylists").str("uploads")
+                guard Entry.valid(list), let channel = sample.first(where: { $0.key == row.str("id") }) else {
+                    continue
+                }
+                do {
+                    let items = try await GoogleLogin.get(
+                        "playlistItems", ["part": "snippet", "playlistId": list, "maxResults": "3"], token: token)
+                    clips += YouTubeData.uploads(items, channel: channel)
+                } catch let error as YouTubeFailure where error.status == 404 { continue }
+            }
+            if active() { youtubeVideos = clips.sorted { $0.0 > $1.0 }.map { $0.1 }.unique() }
+        } catch { if active() { youtubeError = error.localizedDescription } }
     }
 }
 
@@ -115,11 +175,14 @@ struct YouTubeAccount: View {
         Form {
             if store.prefs.googleClient != nil {
                 Section {
-                    NavigationLink("View YouTube subscriptions") { YouTubeSubscriptions() }
+                    ChannelIdentity(profile: store.profile)
+                    if let error = store.youtubeError { Text(error).font(.footnote) }
+                    Button("Refresh account") { Task { await store.syncYouTube() } }.disabled(store.youtubeBusy)
                     Button("Disconnect YouTube", role: .destructive) {
                         do {
                             try Credentials.clear(store.profile.id, google: true)
                             store.prefs.googleClient = nil
+                            store.clearConnectedFeed()
                             store.save()
                             issue = nil
                         } catch { issue = error.localizedDescription }
@@ -201,6 +264,7 @@ struct YouTubeAccount: View {
                 guard store.profile.id == id else { return }
                 try Credentials.clear(id, google: true)
                 try Credentials.save(id, server: value, token: token, google: true)
+                store.clearConnectedFeed()
                 store.prefs.googleClient = value
                 store.save()
             } catch ASWebAuthenticationSessionError.canceledLogin {
@@ -239,6 +303,22 @@ struct YouTubeSubscriptions: View {
                 page.items += result.items.unique(excluding: page.items)
                 page.next = result.next
             } catch { failure = error.localizedDescription }
+        }
+    }
+}
+
+struct ChannelIdentity: View {
+    let profile: Profile
+    var body: some View {
+        HStack(spacing: 14) {
+            Avatar(url: profile.youtubeChannel?.artwork, size: 54)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(profile.displayName).font(.headline)
+                Text(
+                    profile.preferences.googleClient == nil
+                        ? "On this iPhone" : firstText(profile.youtubeChannel?.author ?? "", "YouTube account")
+                ).font(.subheadline).foregroundStyle(.secondary)
+            }
         }
     }
 }

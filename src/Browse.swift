@@ -52,6 +52,14 @@ struct Home: View {
                         }
                     }
                 }.scrollIndicators(.hidden)
+                if filter == nil && shelves.contains(.following) && store.prefs.googleClient != nil {
+                    RowShelf(title: "From your subscriptions", items: store.youtubeVideos)
+                    if store.youtubeBusy && store.youtubeVideos.isEmpty { ProgressView("Loading your subscriptions…") }
+                    if let error = store.youtubeError {
+                        Text(error).font(.footnote)
+                        Button("Retry YouTube sync") { Task { await store.syncYouTube() } }
+                    }
+                }
                 if loading && feeds.isEmpty { ProgressView().frame(maxWidth: .infinity).padding() }
                 ForEach(shelves.filter { filter == nil || filter == $0 }, id: \.self) { shelf in
                     if shelf == .resume {
@@ -144,7 +152,11 @@ struct Home: View {
             filter = nil
             revision = UUID()
         }
-        .refreshable { await refresh() }
+        .refreshable {
+            async let sync: Void = store.syncYouTube()
+            await refresh()
+            await sync
+        }
     }
     func chip(_ label: String, _ shelf: Shelf?) -> some View {
         Button {
@@ -242,13 +254,32 @@ struct Following: View {
                     NavigationLink {
                         YouTubeSubscriptions()
                     } label: {
-                        Label("YouTube subscriptions", systemImage: "play.rectangle.fill")
+                        Label("All YouTube subscriptions", systemImage: "play.rectangle.fill")
                     }
+                    if store.youtubeBusy { ProgressView("Syncing YouTube…") }
+                    if let error = store.youtubeError {
+                        Text(error)
+                        Button("Retry YouTube sync") { Task { await store.syncYouTube() } }
+                    }
+                    ScrollView(.horizontal) {
+                        LazyHStack {
+                            ForEach(store.youtubeChannels) { channel in
+                                NavigationLink(value: channel) {
+                                    VStack {
+                                        Avatar(url: channel.artwork, size: 60)
+                                        Text(channel.title).font(.caption).lineLimit(1)
+                                    }.frame(width: 90)
+                                }
+                            }
+                        }
+                    }
+                    ForEach(store.youtubeVideos) { Tile(item: $0) }
+                    if !store.follows.isEmpty { Text("Other follows").font(.headline) }
                 }
                 CreatorRail()
                 if let failure = store.remoteFailure {
                     Retry(message: failure) { Task { await store.syncFollows() } }
-                } else if store.follows.isEmpty {
+                } else if store.follows.isEmpty && store.prefs.googleClient == nil {
                     ContentUnavailableView(
                         "Follow your favorite channels", systemImage: "person.2",
                         description: Text(
@@ -258,7 +289,7 @@ struct Following: View {
                     ForEach(videos) { Tile(item: $0) }
                     if let error {
                         Retry(message: error) { revision = UUID() }
-                    } else if videos.isEmpty && !busy {
+                    } else if videos.isEmpty && !busy && store.prefs.googleClient == nil {
                         Text("No recent uploads found.")
                     }
                 }
@@ -268,7 +299,10 @@ struct Following: View {
             .onChange(of: store.follows) { _, _ in revision = UUID() }
             .onChange(of: store.prefs.server) { _, _ in revision = UUID() }
             .onChange(of: store.account != nil) { _, _ in revision = UUID() }
-            .refreshable { await load() }
+            .refreshable {
+                await store.syncYouTube()
+                await load()
+            }
     }
     func load() async {
         busy = true

@@ -205,6 +205,7 @@ struct Preferences: Codable {
     var sponsor = false
     var nativeOnly: Bool?
     var googleClient: String?
+    var rokuStreams: Bool?
 }
 struct Bar: Codable {
     var played = "Accent"
@@ -218,6 +219,8 @@ struct Profile: Codable, Identifiable {
     var name: String
     var library = Library()
     var preferences = Preferences()
+    var youtubeChannel: Entry?
+    var displayName: String { youtubeChannel?.title ?? (preferences.googleClient != nil ? "YouTube" : name) }
 }
 enum Problem: String, LocalizedError {
     case server = "Enter an HTTPS Invidious address without credentials, query or fragment."

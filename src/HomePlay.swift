@@ -29,6 +29,19 @@ final class Store {
     }
     var accent: Color { Palette.color(prefs.accent) }
     var catalog: Catalog { Catalog(server: prefs.server) }
+    var youtubeChannels: [Entry] = []
+    var youtubeVideos: [Entry] = []
+    var youtubeError: String?
+    var youtubeBusy = false
+    var googleRequest = UUID()
+    func clearConnectedFeed() {
+        googleRequest = UUID()
+        youtubeChannels = []
+        youtubeVideos = []
+        youtubeError = nil
+        youtubeBusy = false
+        profile.youtubeChannel = nil
+    }
     var account: Account?
     var remoteChannels: [Entry] = []
     var remoteFailure: String?
@@ -111,6 +124,10 @@ final class Store {
         others.removeAll { $0.id == new.id }
         others.append(profile)
         profile = new
+        youtubeChannels = []
+        youtubeVideos = []
+        youtubeError = nil
+        googleRequest = UUID()
         custom = UIImage(contentsOfFile: iconFile.path)
         restoreAccount()
         save()
@@ -206,9 +223,10 @@ struct Root: View {
         }
         .id(store.profile.id)
         .task(id: store.profile.id) { await store.syncFollows() }
+        .task(id: "\(store.profile.id)-\(store.prefs.googleClient ?? "")") { await store.syncYouTube() }
         .sheet(isPresented: $settings) { SettingsScreen() }
-        .sheet(isPresented: Binding(get: { store.now != nil }, set: { if !$0 { store.now = nil } })) {
-            PlayerSheet()
+        .overlay(alignment: .bottom) {
+            if store.now != nil { PlayerSheet() }
         }
         .tint(store.accent).preferredColorScheme(.dark)
         .alert("HomePlay", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
@@ -225,8 +243,12 @@ struct Root: View {
                         Button {
                             settings = true
                         } label: {
-                            Image(systemName: "person.crop.circle").font(.title2)
-                        }.accessibilityLabel("\(store.profile.name), settings")
+                            if let channel = store.profile.youtubeChannel {
+                                Avatar(url: channel.artwork, size: 34)
+                            } else {
+                                Image(systemName: "person.crop.circle").font(.title2)
+                            }
+                        }.accessibilityLabel("\(store.profile.displayName), settings")
                     }
                 }
                 .navigationDestination(for: Entry.self) { item in Listing(item: item) }

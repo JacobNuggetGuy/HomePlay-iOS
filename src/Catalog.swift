@@ -301,6 +301,19 @@ struct Catalog {
         guard let raw = try await api("videos/" + item.key, ["local": "true"]) as? JSON else { throw Problem.format }
         return try Decode.details(raw, base: Server.url(server), fallback: item)
     }
+    func rokuStreams(for item: Entry, address: String) async throws -> [Stream] {
+        guard Entry.valid(item.key) else { throw Problem.format }
+        let base = try Server.local(address)
+        let url = base.appendingPathComponent("playlet-invidious-backend/api/v1/videos/" + item.key)
+        let data = try await send(URLRequest(url: url))
+        guard let json = try JSONSerialization.jsonObject(with: data) as? JSON, json.str("videoId") == item.key else {
+            throw Problem.format
+        }
+        return Decode.details(json, base: base, fallback: item).streams.filter { stream in
+            guard let host = stream.url.host?.lowercased() else { return false }
+            return host == "googlevideo.com" || host.hasSuffix(".googlevideo.com")
+        }
+    }
     func cast(_ item: Entry, to address: String, time: Double, queue: Bool) async throws {
         guard time.isFinite, time >= 0, time < 1_000_000_000, Entry.valid(item.key) else { throw Problem.format }
         var req = URLRequest(
@@ -323,6 +336,65 @@ struct Catalog {
                 pair[0] >= 0, pair[1] > pair[0]
             else { return nil }
             return pair[0]...pair[1]
+        }
+    }
+}
+
+struct YouTubeFailure: LocalizedError {
+    let status: Int
+    let reason: String
+    init(_ status: Int, _ body: Data) {
+        self.status = status
+        let root = (try? JSONSerialization.jsonObject(with: body)) as? JSON ?? [:]
+        let error = root.field("error")
+        let reasons = (error.rows("details") + error.rows("errors")).map { $0.str("reason") }
+        reason = reasons.first { !$0.isEmpty } ?? error.str("status")
+    }
+    var errorDescription: String? {
+        let help: String
+        switch reason {
+        case "accessNotConfigured", "SERVICE_DISABLED":
+            help =
+                "The app owner needs to enable YouTube Data API v3 in HomePlay’s Google Cloud project. Wait a few minutes and retry."
+        case "quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded", "RATE_LIMIT_EXCEEDED":
+            help = "YouTube’s request limit has been reached. Try again later."
+        case "insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "authError":
+            help = "Reconnect YouTube in Settings and allow read access to your subscriptions."
+        case "youtubeSignupRequired", "channelNotFound":
+            help = "Choose a Google account with a YouTube channel."
+        case "API_KEY_IOS_APP_BLOCKED":
+            help = "Check that the signed app’s bundle ID matches its Google Cloud registration."
+        default:
+            help =
+                status == 401
+                ? "Reconnect YouTube in Settings."
+                : "YouTube declined the request. Check API access and account permissions."
+        }
+        let safe = reason.range(of: "^[A-Za-z0-9_]{1,64}$", options: .regularExpression) != nil ? " · " + reason : ""
+        return "\(help) (HTTP \(status)\(safe))"
+    }
+}
+enum YouTubeData {
+    static func channel(_ item: JSON, mine: Bool) -> Entry? {
+        let s = item.field("snippet")
+        let key = mine ? item.str("id") : s.field("resourceId").str("channelId")
+        guard Entry.valid(key), !s.str("title").isEmpty else { return nil }
+        let images = s.field("thumbnails")
+        let photo = secureURL(firstText(images.field("medium").str("url"), images.field("default").str("url")))
+        return Entry(
+            kind: .channel, key: key, title: s.str("title"), author: s.str("customUrl"), image: photo, avatar: photo)
+    }
+    static func uploads(_ response: JSON, channel: Entry) -> [(String, Entry)] {
+        response.rows("items").compactMap { item in
+            let s = item.field("snippet")
+            let key = s.field("resourceId").str("videoId")
+            guard Entry.valid(key), !s.str("title").isEmpty, !s.field("thumbnails").isEmpty else { return nil }
+            return (
+                s.str("publishedAt"),
+                Entry(
+                    key: key, title: s.str("title"), author: channel.title, channel: channel.key,
+                    image: secureURL(s.field("thumbnails").field("high").str("url")), avatar: channel.artwork)
+            )
         }
     }
 }
