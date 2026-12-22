@@ -33,9 +33,11 @@ final class Store {
     var youtubeVideos: [Entry] = []
     var youtubeError: String?
     var youtubeBusy = false
+    var youtubeOffset = 0
     var googleRequest = UUID()
     func clearConnectedFeed() {
         googleRequest = UUID()
+        youtubeOffset = 0
         youtubeChannels = []
         youtubeVideos = []
         youtubeError = nil
@@ -124,9 +126,11 @@ final class Store {
         others.removeAll { $0.id == new.id }
         others.append(profile)
         profile = new
+        youtubeOffset = 0
         youtubeChannels = []
         youtubeVideos = []
         youtubeError = nil
+        youtubeBusy = false
         googleRequest = UUID()
         custom = UIImage(contentsOfFile: iconFile.path)
         restoreAccount()

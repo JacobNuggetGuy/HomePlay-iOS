@@ -165,13 +165,19 @@ struct SettingsScreen: View {
                         Label("Video source & Roku", systemImage: "tv")
                     }
                 }
-                Section("Appearance") {
-                    Picker("Theme", selection: $model.profile.preferences.theme) {
-                        ForEach(["Midnight", "OLED", "Dusk"], id: \.self) { Text($0) }
+                Section("Preferences") {
+                    NavigationLink {
+                        Form {
+                            Picker("Theme", selection: $model.profile.preferences.theme) {
+                                ForEach(["Midnight", "OLED", "Dusk"], id: \.self) { Text($0) }
+                            }
+                            ColorChoice(title: "Accent", value: $model.profile.preferences.accent)
+                            Toggle("Reduce motion", isOn: $model.profile.preferences.reducedMotion)
+                        }.navigationTitle("Appearance")
+                    } label: {
+                        Label("Appearance", systemImage: "paintpalette")
                     }
-                    ColorChoice(title: "Accent", value: $model.profile.preferences.accent)
-                    Toggle("Reduce motion", isOn: $model.profile.preferences.reducedMotion)
-                    NavigationLink("Home sections") {
+                    NavigationLink {
                         List {
                             ForEach(store.prefs.shelves, id: \.self) { shelf in
                                 Toggle(
@@ -186,38 +192,39 @@ struct SettingsScreen: View {
                                             }
                                         }))
                             }.onMove { store.prefs.shelves.move(fromOffsets: $0, toOffset: $1) }
-                        }.toolbar { EditButton() }.navigationTitle("Home sections")
+                        }.toolbar { EditButton() }.navigationTitle("Home feed")
+                    } label: {
+                        Label("Home feed", systemImage: "rectangle.grid.1x2")
                     }
-                }
-                Section {
-                    Toggle("Autoplay next", isOn: $model.profile.preferences.autoplay)
-                    Toggle("Remember position", isOn: $model.profile.preferences.remember).disabled(
-                        !store.prefs.history)
-                    Picker("Playback speed", selection: $model.profile.preferences.speed) {
-                        ForEach([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], id: \.self) { Text("\($0.formatted())×") }
+                    NavigationLink {
+                        PlaybackSettings()
+                    } label: {
+                        Label("Playback", systemImage: "play.circle")
                     }
-                    Picker("Jump interval", selection: $model.profile.preferences.skip) {
-                        ForEach([5.0, 10, 15, 30], id: \.self) { Text("\(Int($0)) seconds") }
+                    NavigationLink {
+                        Form {
+                            Section {
+                                Toggle("Watch history", isOn: $model.profile.preferences.history)
+                                Toggle("Search history", isOn: $model.profile.preferences.searchHistory)
+                            } footer: {
+                                Text(
+                                    "When signed into YouTube, Discover can request related videos for up to two recently watched videos. Turn off watch history to exclude those suggestions."
+                                )
+                            }
+                            Button("Clear watch and search history", role: .destructive) { reset = true }
+                        }.navigationTitle("Privacy").confirmationDialog(
+                            "Clear history and resume points?", isPresented: $reset
+                        ) {
+                            Button("Clear history", role: .destructive) {
+                                store.library.history = []
+                                store.library.searches = []
+                                store.library.resume = [:]
+                                store.library.recent = []
+                            }
+                        }
+                    } label: {
+                        Label("Privacy", systemImage: "hand.raised")
                     }
-                    NavigationLink("Progress bar") { BarSettings() }
-                    Toggle("SponsorBlock", isOn: $model.profile.preferences.sponsor)
-                    if !store.prefs.server.isEmpty || store.prefs.rokuStreams == true {
-                        Toggle(
-                            "Require a direct stream",
-                            isOn: Binding(get: { store.prefs.nativeOnly == true }, set: { store.prefs.nativeOnly = $0 })
-                        )
-                    }
-                } header: {
-                    Text("Player")
-                } footer: {
-                    Text(
-                        "SponsorBlock skips sponsor segments on direct MP4 or HLS streams and receives video IDs when enabled. Require a direct stream to prevent fallback to the YouTube embed."
-                    )
-                }
-                Section("Privacy") {
-                    Toggle("Watch history", isOn: $model.profile.preferences.history)
-                    Toggle("Search history", isOn: $model.profile.preferences.searchHistory)
-                    Button("Clear watch and search history", role: .destructive) { reset = true }
                 }
                 Section {
                     Button {
@@ -226,25 +233,55 @@ struct SettingsScreen: View {
                         Label("Bunny Hop", systemImage: "hare.fill")
                     }
                     Link(
-                        "HomePlay for iPhone · 1.2.0",
+                        "HomePlay for iPhone · 1.2.1",
                         destination: URL(string: "https://github.com/JacobNuggetGuy/HomePlay-iOS")!)
                     Link("Based on Playlet · AGPL v3", destination: URL(string: "https://github.com/iBicha/playlet")!)
+                } header: {
+                    Text("About")
                 } footer: {
                     Text(
                         "Independent app. Likes and dislikes are local. Follows sync only with a connected Invidious account. YouTube subscription access is read-only."
                     )
                 }
             }.navigationTitle("Settings").toolbar { Button("Done") { dismiss() } }
-                .confirmationDialog("Clear history and resume points?", isPresented: $reset) {
-                    Button("Clear history", role: .destructive) {
-                        store.library.history = []
-                        store.library.searches = []
-                        store.library.resume = [:]
-                        store.library.recent = []
-                    }
-                }
                 .sheet(isPresented: $bunny) { BunnyHop() }
         }
+    }
+}
+
+struct PlaybackSettings: View {
+    @Environment(Store.self) var store
+    var body: some View {
+        @Bindable var model = store
+        Form {
+            Section("Controls") {
+                Toggle("Autoplay next", isOn: $model.profile.preferences.autoplay)
+                Toggle("Remember position", isOn: $model.profile.preferences.remember)
+                    .disabled(!store.prefs.history)
+                Picker("Playback speed", selection: $model.profile.preferences.speed) {
+                    ForEach([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], id: \.self) { Text("\($0.formatted())×") }
+                }
+                Picker("Jump interval", selection: $model.profile.preferences.skip) {
+                    ForEach([5.0, 10, 15, 30], id: \.self) { Text("\(Int($0)) seconds") }
+                }
+                NavigationLink("Progress bar") { BarSettings() }
+            }
+            Section {
+                Toggle("SponsorBlock", isOn: $model.profile.preferences.sponsor)
+                if !store.prefs.server.isEmpty || store.prefs.rokuStreams == true {
+                    Toggle(
+                        "Require a direct stream",
+                        isOn: Binding(get: { store.prefs.nativeOnly == true }, set: { store.prefs.nativeOnly = $0 })
+                    )
+                }
+            } header: {
+                Text("Streaming")
+            } footer: {
+                Text(
+                    "SponsorBlock receives video IDs to skip sponsors on compatible streams. Require a direct stream disables embedded fallback."
+                )
+            }
+        }.navigationTitle("Playback")
     }
 }
 

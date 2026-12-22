@@ -78,6 +78,34 @@ extension Array where Element == Entry {
     }
 }
 
+enum Discovery {
+    static func ordered(_ items: [Entry], after recent: [String]) -> [Entry] {
+        var ranks: [String: Int] = [:]
+        for (index, id) in recent.enumerated() where ranks[id] == nil { ranks[id] = index }
+        // Unseen first. When the source repeats, move the least recently shown to the top.
+        return items.enumerated().sorted { left, right in
+            let l = ranks[left.element.id] ?? Int.max
+            let r = ranks[right.element.id] ?? Int.max
+            return l == r ? left.offset < right.offset : l > r
+        }.map(\.element)
+    }
+
+    static func personalized(uploads: [Entry], related: [Entry], watched: [Entry], recent: [String]) -> [Entry] {
+        let hidden = Set(watched.map(\.id))
+        let merged = (0..<max(uploads.count, related.count)).flatMap { index in
+            Array(uploads.dropFirst(index).prefix(1)) + Array(related.dropFirst(index).prefix(1))
+        }
+        return ordered(merged.unique().filter { $0.kind == .video && !hidden.contains($0.id) }, after: recent)
+    }
+
+    static func sample(_ channels: [Entry], startingAt offset: Int) -> [Entry] {
+        let count = min(8, channels.count)
+        guard count > 0 else { return [] }
+        let start = offset % channels.count
+        return Array((channels.dropFirst(start) + channels.prefix(start)).prefix(count))
+    }
+}
+
 struct Page {
     var items: [Entry] = []
     var next: String?

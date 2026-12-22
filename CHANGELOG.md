@@ -1,5 +1,11 @@
 # HomePlay for iPhone
 
+## 1.2.1 · Build 5
+
+- Personalize Discover with rotating YouTube subscription uploads and related videos from recent HomePlay viewing.
+- Fetch more results on refresh when public Discover repeats. Prefer unfamiliar videos and retain the last available feed during errors.
+- Group Settings by purpose and move fullscreen and playback settings onto the direct player.
+
 ## 1.2.0 · Build 4
 
 - Display YouTube channel identities and recent subscription uploads. Preserve Google API failure reasons.

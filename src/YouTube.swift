@@ -112,7 +112,8 @@ enum GoogleError: String, LocalizedError {
 }
 
 extension Store {
-    func syncYouTube() async {
+    func syncYouTube(rotate: Bool = false) async {
+        guard !youtubeBusy || rotate else { return }
         let request = UUID()
         googleRequest = request
         youtubeError = nil
@@ -139,27 +140,49 @@ extension Store {
             let subscriptions = try await GoogleLogin.subscriptions(token, page: nil)
             guard active() else { return }
             youtubeChannels = subscriptions.items
-            let sample = Array(youtubeChannels.prefix(8))
+            let offset = rotate ? youtubeOffset + min(8, youtubeChannels.count) : youtubeOffset
+            let sample = Discovery.sample(youtubeChannels, startingAt: offset)
             guard !sample.isEmpty else {
                 youtubeVideos = []
                 return
             }
             let channels = try await GoogleLogin.get(
                 "channels", ["part": "contentDetails", "id": sample.map(\.key).joined(separator: ",")], token: token)
-            var clips: [(String, Entry)] = []
-            for row in channels.rows("items") {
-                guard active() else { return }
+            let playlists = channels.rows("items").compactMap { row -> (String, Entry)? in
                 let list = row.field("contentDetails").field("relatedPlaylists").str("uploads")
                 guard Entry.valid(list), let channel = sample.first(where: { $0.key == row.str("id") }) else {
-                    continue
+                    return nil
                 }
-                do {
-                    let items = try await GoogleLogin.get(
-                        "playlistItems", ["part": "snippet", "playlistId": list, "maxResults": "3"], token: token)
-                    clips += YouTubeData.uploads(items, channel: channel)
-                } catch let error as YouTubeFailure where error.status == 404 { continue }
+                return (list, channel)
             }
-            if active() { youtubeVideos = clips.sorted { $0.0 > $1.0 }.map { $0.1 }.unique() }
+            var clips: [(String, Entry)] = []
+            for group in stride(from: 0, to: playlists.count, by: 4) {
+                guard active() else { return }
+                let batch = Array(playlists.dropFirst(group).prefix(4))
+                clips += try await withThrowingTaskGroup(of: [(String, Entry)].self) { tasks in
+                    for (list, channel) in batch {
+                        tasks.addTask { @MainActor in
+                            do {
+                                let items = try await GoogleLogin.get(
+                                    "playlistItems", ["part": "snippet", "playlistId": list, "maxResults": "3"],
+                                    token: token)
+                                return YouTubeData.uploads(items, channel: channel)
+                            } catch let error as YouTubeFailure
+                                where error.status == 404 || error.reason == "playlistNotFound"
+                            {
+                                return []
+                            }
+                        }
+                    }
+                    var results: [(String, Entry)] = []
+                    for try await uploads in tasks { results += uploads }
+                    return results
+                }
+            }
+            if active() {
+                youtubeOffset = offset % youtubeChannels.count
+                youtubeVideos = clips.sorted { $0.0 > $1.0 }.map { $0.1 }.unique()
+            }
         } catch { if active() { youtubeError = error.localizedDescription } }
     }
 }

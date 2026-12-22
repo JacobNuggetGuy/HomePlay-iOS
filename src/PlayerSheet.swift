@@ -20,7 +20,7 @@ struct PlayerSheet: View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
                 if let entry = store.now {
-                    if !wide || !session.native { header(entry) }
+                    if mini || !session.native || session.video?.id != entry.id { header(entry) }
                     if let current = session.video, current.id == entry.id {
                         video(current)
 
@@ -126,13 +126,13 @@ struct PlayerSheet: View {
         }
     }
     var next: Entry? { store.queue.first ?? session.details?.related.first }
-    func header(_ entry: Entry) -> some View {
-        HStack(spacing: 16) {
+    func header(_ entry: Entry, overVideo: Bool = false) -> some View {
+        HStack(spacing: 8) {
             Button {
                 wide = false
                 mini.toggle()
             } label: {
-                Image(systemName: mini ? "chevron.up" : "chevron.down").frame(width: 36, height: 36)
+                Image(systemName: mini ? "chevron.up" : "chevron.down").frame(width: 44, height: 44)
             }.accessibilityLabel(mini ? "Expand player" : "Minimize player")
             Text(session.ended ? "Playback finished" : entry.author.isEmpty ? "HomePlay" : entry.author)
                 .font(.subheadline.weight(.medium)).lineLimit(1)
@@ -144,17 +144,10 @@ struct PlayerSheet: View {
                     Image(systemName: session.playing ? "pause.fill" : "play.fill")
                 }
             }
-            if !mini && session.details != nil && !session.blocked {
-                Button {
-                    revealed = true
-                    pulse = UUID()
-                    wide.toggle()
-                } label: {
-                    Image(
-                        systemName: wide ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                }
-                .accessibilityLabel(wide ? "Show details" : "Expand video")
+            if !overVideo && !mini && session.details != nil && !session.blocked {
+                fullscreenButton
             }
+            if overVideo { playbackMenu(entry) }
             Menu {
                 if !store.prefs.roku.isEmpty
                     && Bundle.main.object(forInfoDictionaryKey: "NSLocalNetworkUsageDescription") != nil
@@ -164,14 +157,24 @@ struct PlayerSheet: View {
                 }
                 Button("Set up Roku") { showRoku = true }
             } label: {
-                Label("Roku", systemImage: "tv").labelStyle(.iconOnly).frame(width: 40, height: 44)
+                Label("Roku", systemImage: "tv").labelStyle(.iconOnly).frame(width: 44, height: 44)
             }.disabled(casting)
             Button {
                 store.now = nil
             } label: {
-                Image(systemName: "xmark.circle.fill").font(.title2).frame(width: 40, height: 40)
+                Image(systemName: "xmark.circle.fill").font(.title2).frame(width: 44, height: 44)
             }.accessibilityLabel("Close player")
-        }.padding(.horizontal).padding(.top, 10)
+        }.padding(.horizontal, overVideo ? 0 : 12).padding(.top, overVideo ? 2 : 10)
+    }
+    var fullscreenButton: some View {
+        Button {
+            revealed = true
+            pulse = UUID()
+            wide.toggle()
+        } label: {
+            Image(systemName: wide ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                .frame(width: 44, height: 44)
+        }.accessibilityLabel(wide ? "Exit fullscreen" : "Enter fullscreen")
     }
     func cast(_ entry: Entry, _ queue: Bool) {
         casting = true
@@ -202,18 +205,31 @@ struct PlayerSheet: View {
                         revealed.toggle()
                         pulse = UUID()
                     }.accessibilityHidden(true)
-                    if !mini && (revealed || voiceOver || !session.playing) {
+                    if !mini {
+                        let active = revealed || voiceOver || !session.playing
                         LinearGradient(
                             colors: [.black.opacity(0.56), .clear, .black.opacity(0.8)], startPoint: .top,
                             endPoint: .bottom
-                        ).allowsHitTesting(false)
+                        ).opacity(active ? 1 : 0).allowsHitTesting(false)
                         VStack(spacing: 0) {
-                            if wide { header(item) }
+                            header(item, overVideo: true)
                             Spacer(minLength: 0)
                             transport(item)
                             Spacer(minLength: 0)
-                            timeline(item)
+                            HStack(spacing: 8) {
+                                if session.duration > 0 && !item.live {
+                                    timeline(item)
+                                } else {
+                                    Spacer()
+                                }
+                                fullscreenButton
+                            }
                         }.padding(.horizontal, 14).padding(.bottom, 6)
+                            .foregroundStyle(.white)
+                            .tint(.white)
+                            .opacity(active ? 1 : 0)
+                            .allowsHitTesting(active)
+                            .accessibilityHidden(!active)
                             .simultaneousGesture(TapGesture().onEnded { pulse = UUID() })
                     }
                 } else if session.blocked {
@@ -376,39 +392,43 @@ struct PlayerSheet: View {
                     }
                 }
             }
-            Menu {
-                if !item.live {
-                    Button("Start over") {
-                        session.seek(0)
-                        session.resume()
-                    }
-                    Menu("Speed") {
-                        ForEach([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], id: \.self) { value in
-                            Button("\(value.formatted())×") { session.setSpeed(value) }
-                        }
-                    }
-                }
-                if session.native, let group = session.subtitleGroup {
-                    Menu("Captions") {
-                        Button("Off") { session.captionOptions(group, nil) }
-                        ForEach(group.options, id: \.displayName) { track in
-                            Button(track.displayName) { session.captionOptions(group, track) }
-                        }
-                    }
-                } else if !session.native {
-                    Button("Enable captions") { session.command("loadModule('captions')") }
-                    Button("Disable captions") { session.command("unloadModule('captions')") }
-                }
-                if let streams = session.details?.streams, !streams.isEmpty {
-                    Menu("Quality") {
-                        ForEach(streams, id: \.self) { stream in Button(stream.label) { session.open(stream) } }
-                    }
-                }
-                Link("Open in YouTube", destination: item.link)
-            } label: {
-                Label("Playback settings", systemImage: "gearshape").labelStyle(.iconOnly).font(.title3)
-            }
+            if !session.native { playbackMenu(item) }
         }.font(.subheadline)
+    }
+    func playbackMenu(_ item: Entry) -> some View {
+        Menu {
+            if !item.live {
+                Button("Start over") {
+                    session.seek(0)
+                    session.resume()
+                }
+                Menu("Speed") {
+                    ForEach([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], id: \.self) { value in
+                        Button("\(value.formatted())×") { session.setSpeed(value) }
+                    }
+                }
+            }
+            if session.native, let group = session.subtitleGroup {
+                Menu("Captions") {
+                    Button("Off") { session.captionOptions(group, nil) }
+                    ForEach(group.options, id: \.displayName) { track in
+                        Button(track.displayName) { session.captionOptions(group, track) }
+                    }
+                }
+            } else if !session.native {
+                Button("Enable captions") { session.command("loadModule('captions')") }
+                Button("Disable captions") { session.command("unloadModule('captions')") }
+            }
+            if let streams = session.details?.streams, !streams.isEmpty {
+                Menu("Quality") {
+                    ForEach(streams, id: \.self) { stream in Button(stream.label) { session.open(stream) } }
+                }
+            }
+            Link("Open in YouTube", destination: item.link)
+        } label: {
+            Label("Playback settings", systemImage: "gearshape").labelStyle(.iconOnly).font(.title3)
+                .frame(width: 44, height: 44)
+        }
     }
     func load() async {
         guard let entry = store.now else { return }

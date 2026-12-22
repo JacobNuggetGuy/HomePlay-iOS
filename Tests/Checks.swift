@@ -81,6 +81,13 @@ import Foundation
         ]
         let clips = YouTubeData.uploads(uploads, channel: mine)
         precondition(clips.count == 1 && clips[0].1.channel == mine.key && clips[0].1.avatar == mine.avatar)
+        let c = Entry(key: "c1234567890", title: "Related video")
+        precondition(Discovery.ordered([a, b, c], after: [a.id, b.id]) == [c, b, a])
+        precondition(
+            Discovery.personalized(uploads: [a, b], related: [b, c], watched: [a], recent: [b.id]) == [c, b])
+        let channels = (0..<12).map { Entry(kind: .channel, key: "UC\($0)", title: "Channel \($0)") }
+        let rotated = Discovery.sample(channels, startingAt: 8)
+        precondition(rotated.count == 8 && rotated.first == channels[8] && rotated.last == channels[3])
         var game = Hop()
         game.jump()
         for _ in 0..<36 { game.tick() }

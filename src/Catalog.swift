@@ -264,6 +264,36 @@ struct Catalog {
         try Task.checkCancellation()
         return try await search(shelf.query, kind: .video)
     }
+    func refreshedDiscover(after recent: [String]) async throws -> Page {
+        var page = try await shelf(.discover)
+        let seen = Set(recent)
+        var requested: Set<String> = []
+        // Ask for at most two extra pages when the first page mostly repeats.
+        while requested.count < 2, let token = page.next, !token.isEmpty,
+            page.items.filter({ $0.kind == .video && !seen.contains($0.id) }).count < 8,
+            requested.insert(token).inserted
+        {
+            do {
+                let next = try await more(.discover, token: token)
+                page.items += next.items.unique(excluding: page.items)
+                page.next = next.next.flatMap { requested.contains($0) || $0.isEmpty ? nil : $0 }
+            } catch {
+                try Task.checkCancellation()
+                break
+            }
+        }
+        if page.next == nil && requested.isEmpty,
+            page.items.filter({ $0.kind == .video && !seen.contains($0.id) }).count < 8
+        {
+            // Some providers supply a fixed popular list without a continuation.
+            if let newer = try? await search(Shelf.discover.query, kind: .video, sort: "date") {
+                page.items += newer.items.unique(excluding: page.items)
+                page.next = newer.next
+            }
+            try Task.checkCancellation()
+        }
+        return page
+    }
     func more(_ shelf: Shelf, token: String) async throws -> Page {
         if token.hasPrefix("browse:") {
             var page = try await PublicFeed.parse(web("browse", ["continuation": String(token.dropFirst(7))]))
