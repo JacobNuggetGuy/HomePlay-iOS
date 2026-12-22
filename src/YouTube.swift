@@ -5,7 +5,7 @@ import SwiftUI
 enum GoogleError: String, LocalizedError {
     case invalid = "Enter the iOS client ID for this app from Google Cloud."
     case callback = "Sign-in could not be verified. Try again."
-    case token = "Google did not authorize access. Check the client ID and test user settings."
+    case token = "Google couldn’t connect your account. Try again or contact the app developer."
     case session = "Couldn’t open Google sign-in."
     case expired = "YouTube access expired. Disconnect and sign in again."
     var errorDescription: String? { rawValue }
@@ -106,6 +106,8 @@ enum GoogleError: String, LocalizedError {
 
 struct YouTubeAccount: View {
     @Environment(Store.self) var store
+    private let configuredID = (Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String ?? "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
     @State private var client = ""
     @State private var busy = false
     @State private var issue: String?
@@ -113,10 +115,13 @@ struct YouTubeAccount: View {
         Form {
             if store.prefs.googleClient != nil {
                 Section {
+                    NavigationLink("View YouTube subscriptions") { YouTubeSubscriptions() }
                     Button("Disconnect YouTube", role: .destructive) {
                         do {
                             try Credentials.clear(store.profile.id, google: true)
                             store.prefs.googleClient = nil
+                            store.save()
+                            issue = nil
                         } catch { issue = error.localizedDescription }
                     }
                     Link(
@@ -129,23 +134,52 @@ struct YouTubeAccount: View {
                 }
             } else {
                 Section {
-                    TextField("iOS OAuth client ID", text: $client).textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Button("Sign in with Google") { login() }.disabled(busy || client.isEmpty)
-                    if busy { ProgressView() }
+                    if configuredID.isEmpty {
+                        Text(
+                            "YouTube sign-in isn’t set up in this build. You can still watch videos and follow channels on this iPhone."
+                        )
+                        DisclosureGroup("Advanced setup for self-built apps") {
+                            Text(
+                                "Use a Google iOS client for \(Bundle.main.bundleIdentifier ?? "this app") with YouTube Data API v3 enabled."
+                            )
+                            TextField("Public iOS client ID", text: $client).textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            signIn
+                        }
+                    } else {
+                        signIn
+                    }
                 } header: {
                     Text("YouTube subscriptions")
                 } footer: {
                     Text(
-                        "Use an iOS OAuth client for \(Bundle.main.bundleIdentifier ?? "HomePlay") with YouTube Data API v3 enabled. Google handles sign-in. HomePlay reads your subscriptions and stores a token in Keychain. Likes and follows in HomePlay don’t change YouTube."
+                        "Google opens on this iPhone. HomePlay can read your subscriptions. It won’t change your YouTube likes or follows."
                     )
                 }
-                Link(
-                    "Google Cloud credentials",
-                    destination: URL(string: "https://console.cloud.google.com/apis/credentials")!)
             }
             if let issue { Text(issue).foregroundStyle(.red) }
+            Section {
+                Link(destination: URL(string: "https://yt.be/activate")!) {
+                    Label("Enter a code from your TV", systemImage: "tv")
+                }
+            } header: {
+                Text("Sign in on Roku")
+            } footer: {
+                Text(
+                    "Open YouTube sign-in on your Roku first. Enter the code shown on your TV on Google’s website. This connects the TV only."
+                )
+            }
         }.navigationTitle("YouTube account")
+    }
+    var signIn: some View {
+        Button {
+            login()
+        } label: {
+            HStack {
+                if busy { ProgressView() }
+                Text(busy ? "Connecting…" : "Sign in with Google")
+            }.frame(maxWidth: .infinity, minHeight: 44)
+        }.disabled(busy || (configuredID.isEmpty && client.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
     }
     func login() {
         guard
@@ -157,7 +191,7 @@ struct YouTubeAccount: View {
             return
         }
         let id = store.profile.id
-        let value = client.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = configuredID.isEmpty ? client.trimmingCharacters(in: .whitespacesAndNewlines) : configuredID
         busy = true
         issue = nil
         Task {
@@ -169,6 +203,8 @@ struct YouTubeAccount: View {
                 try Credentials.save(id, server: value, token: token, google: true)
                 store.prefs.googleClient = value
                 store.save()
+            } catch ASWebAuthenticationSessionError.canceledLogin {
+                issue = nil
             } catch { issue = error.localizedDescription }
         }
     }

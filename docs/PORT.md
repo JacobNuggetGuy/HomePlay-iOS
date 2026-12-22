@@ -19,7 +19,7 @@ The reference checkout was HomePlay 0.48.26, commit `150ce512` on `homeplay-libr
 
 ## Connections
 
-See [1.1.0 setup](v1.1.0.md) for the player and Google sign-in. Create an iOS OAuth client in Google Cloud for the signed bundle ID (default `com.jacobnuggetguy.homeplay`), enable YouTube Data API v3 and add your Google account as a consent-screen test user if required. HomePlay uses the system browser with PKCE, requests youtube.readonly, and stores the refresh token separately in device-only Keychain. Disconnect in Settings to delete it. Revoke permissions in Google Account to invalidate the grant.
+See [1.1.1 owner setup](v1.1.1.md) to configure Google sign-in once per build. Create an iOS OAuth client in Google Cloud for the signed bundle ID (default `com.jacobnuggetguy.homeplay`), enable YouTube Data API v3 and add your Google account as a consent-screen test user if required. HomePlay uses the system browser with PKCE, requests youtube.readonly, and stores the refresh token separately in device-only Keychain. Disconnect in Settings to delete it. Revoke permissions in Google Account to invalidate the grant.
 
 The default path requires no credentials. Public browse, search and related metadata follow the Playlet web-client request conventions. YouTube can return different response layouts, throttle traffic or decline to embed a video. The **Open in YouTube** link remains available. External servers are optional.
 

@@ -19,6 +19,7 @@ trap 'xcrun simctl shutdown "$device" || true' EXIT
 app=.build/HomePlay.app
 mkdir -p "$app"
 cp Info.plist "$app"/
+python3 scripts/configure-google.py "$app/Info.plist"
 cp docs/Icon-120.png "$app/Icon@2x.png"
 cp docs/Icon-180.png "$app/Icon@3x.png"
 xcrun --sdk iphonesimulator swiftc -parse-as-library -target "$(uname -m)-apple-ios17.0-simulator" -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" src/*.swift -o "$app/HomePlay"

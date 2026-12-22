@@ -1,5 +1,10 @@
 # HomePlay for iPhone
 
+## 1.1.1 · Build 3
+
+- Configure Google sign-in once per iOS build and separate Roku activation from iPhone sign-in.
+- Preserve existing accounts and move manual setup into Advanced. See [owner setup](docs/v1.1.1.md).
+
 ## 1.1.0 · Build 2
 
 - Unified transport controls, direct-stream preference, SponsorBlock status and in-player Roku setup.
