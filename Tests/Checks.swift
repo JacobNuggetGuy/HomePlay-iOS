@@ -1,0 +1,52 @@
+import Foundation
+
+@main struct Checks {
+    static func main() throws {
+        let a = Entry(key:"a1234567890",title:"Aurora")
+        let b = Entry(key:"b1234567890",title:"Tides")
+        var profile = Profile(name:"Test")
+        profile.library.record(a,time:20,length:200,remember:true)
+        precondition(profile.library.continuing == [a])
+        profile.library.record(b,time:2,length:200,remember:true)
+        precondition(profile.library.continuing == [a])
+        precondition(profile.library.history == [b,a])
+        profile.library.bookmarks.toggle(b)
+        profile.library.react(a,like:true)
+        profile.library.react(a,like:false)
+        precondition(profile.library.likes.isEmpty && profile.library.dislikes == [a])
+        profile.library.search("Bunny")
+        profile.library.search("bunny")
+        precondition(profile.library.searches == ["bunny"])
+        let data = try JSONEncoder().encode(profile)
+        let saved = try JSONDecoder().decode(Profile.self,from:data)
+        precondition(saved.library.resume[a.id]?.time == 20 && saved.library.bookmarks == [b])
+        profile.library.record(a,time:200,length:200,remember:true,finished:true)
+        precondition(profile.library.continuing.isEmpty)
+        precondition([a,b,a].unique().freshFirst([a.id]) == [b,a])
+        precondition(Entry.pasted("https://youtu.be/a1234567890?t=11")?.id == a.id)
+        precondition(Entry.pasted("https://youtube.com.attacker.com/watch?v=a1234567890") == nil)
+        precondition(!Entry.valid("../abc"))
+        precondition(clock(3721) == "1:02:01")
+        precondition(Chapter.parse("0:00 One\n1:90 Wrong\n0:50 New\n00:03 Old").map(\.time) == [0,50])
+        precondition((try? Server.local("192.168.0.1:8888"))?.port == 8888)
+        precondition((try? Server.local("192.168.0.1@host")) == nil)
+        precondition((try? Server.local("8.8.8.8")) == nil)
+        precondition((try? Server.url("https://user:pass@host")) == nil)
+        let row: JSON = ["videoId":a.key,"title":a.title,"lengthSeconds":90,"author":"Creator","viewCount":312]
+        let page = try Decode.page(["videos":[row,row],"continuation":"next"])
+        precondition(page.items.first?.duration == "1:30" && page.items.count == 1 && page.next == "next")
+        let details = Decode.details(["formatStreams":[["type":"video/mp4","url":"/file"],["type":"video/webm","url":"/no"]],"recommendedVideos":[row]],base:try Server.url("https://example.com"),fallback:a)
+        precondition(details.streams.map(\.url.absoluteString) == ["https://example.com/file"] && details.related.isEmpty)
+        let modern: JSON = ["contentId":b.key,"metadata":["lockupMetadataViewModel":["title":["content":b.title]]]]
+        let classic: JSON = ["videoId":a.key,"title":["runs":[["text":a.title]]]]
+        let web = try PublicFeed.parse(["contents":[["videoRenderer":classic],["lockupViewModel":modern],["videoRenderer":classic]]])
+        precondition(web.items.map(\.key) == [a.key,b.key])
+        var game = Hop()
+        game.jump()
+        for _ in 0..<36 { game.tick() }
+        game.jump()
+        for _ in 0..<6 { game.tick() }
+        precondition(game.height > 0 && game.active)
+        print("HomePlay core checks passed.")
+    }
+}
