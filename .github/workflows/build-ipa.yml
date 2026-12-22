@@ -1,0 +1,23 @@
+name: Build IPA
+on:
+  workflow_dispatch:
+  push:
+    paths: ['src/**', 'Info.plist', 'scripts/**', 'Tests/**']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/check.sh
+      - run: scripts/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-ipa
+          path: dist/HomePlay-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: buildbox-source
+          path: dist/HomePlay-source.zip

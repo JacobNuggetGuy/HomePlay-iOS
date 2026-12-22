@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+xcodebuild -version
+app=dist/Payload/HomePlay.app
+mkdir -p "$app"
+xcrun --sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios17.0 -sdk "$sdk" -O -whole-module-optimization src/*.swift -o "$app/HomePlay" -framework Foundation -framework UIKit -framework SwiftUI
+cp Info.plist "$app/"
+cp docs/Icon-120.png "$app/Icon@2x.png"
+cp docs/Icon-180.png "$app/Icon@3x.png"
+plutil -lint "$app/Info.plist"
+(cd dist && zip -qry HomePlay-unsigned.ipa Payload)
+zip -qj dist/HomePlay-source.zip src/*.swift
