@@ -21,6 +21,7 @@ final class Playback {
     var started = false
     var video: Entry?
     var details: Details?
+    var chapters: [Chapter] = []
     var notice: String?
     var native: Bool { stream != nil }
 
@@ -77,7 +78,7 @@ final class Playback {
             ready = item.status == .readyToPlay
             playing = av.timeControlStatus == .playing
             let t = av.currentTime().seconds, length = item.duration.seconds
-            if t.isFinite && t >= 0 { position = t }
+            if ready && t.isFinite && t >= 0 { position = t }
             if length.isFinite && length > 0 { duration = length }
             if playing, let skip = ranges.first(where: { $0.contains(position) && position < $0.upperBound - 0.1 }) {
                 seek(skip.upperBound)

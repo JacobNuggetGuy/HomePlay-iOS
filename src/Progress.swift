@@ -59,7 +59,7 @@ struct BarSettings: View {
         VStack {
             ProgressRail(fraction:progress) { progress = $0 }.padding().background(.thinMaterial,in:RoundedRectangle(cornerRadius:20)).padding(.horizontal)
             Form {
-                Section("Native player") {
+                Section("Player") {
                     ColorChoice(title:"Played",value:bar.played)
                     ColorChoice(title:"Unplayed",value:bar.track)
                     Text("Thickness · \(Int(store.prefs.bar.thickness)) pt")

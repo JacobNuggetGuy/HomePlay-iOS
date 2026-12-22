@@ -34,6 +34,7 @@ struct Home: View {
     @State private var loading = true
     @State private var failure: String?
     @State private var bunny = false
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     @State private var filter: Shelf?
     @State private var paging = false
     @State private var pageError: String?
@@ -56,7 +57,7 @@ struct Home: View {
                     } else if let feed = feeds[shelf], !feed.items.isEmpty {
                         if shelf == .discover || filter != nil {
                             if filter == nil { Text(shelf.rawValue).font(.title3.bold()) }
-                            ForEach(feed.items) { item in
+                            ForEach(filter == nil ? Array(feed.items.prefix(4)) : feed.items) { item in
                                 Tile(item:item).padding(.bottom,6)
                                     .onAppear {
                                         if item.id == feed.items.suffix(3).first?.id, feed.next != nil, filter != nil {
@@ -64,11 +65,26 @@ struct Home: View {
                                         }
                                     }
                             }
-                            if feed.next != nil && feed.items.count < 100 {
+                            if filter != nil && feed.next != nil && feed.items.count < 100 {
                                 if let pageError { Text(pageError).font(.footnote) }
                                 Button(paging ? "Loading…":"Show more") { Task { await more(shelf) } }.disabled(paging)
                             }
                         } else { RowShelf(title:shelf.rawValue,items:feed.items) }
+                    }
+                }
+                if filter == nil, let discovery = feeds[.discover], shelves.contains(.discover), discovery.items.count > 4 {
+                    Text("More to explore").font(.title3.bold())
+                    ForEach(Array(discovery.items.dropFirst(4))) { item in
+                        Tile(item:item)
+                            .onAppear {
+                                if item.id == discovery.items.suffix(3).first?.id, discovery.next != nil, discovery.items.count < 100 {
+                                    Task { await more(.discover) }
+                                }
+                            }
+                    }
+                    if discovery.next != nil && discovery.items.count < 100 {
+                        if let pageError { Text(pageError).font(.footnote) }
+                        Button(paging ? "Loading…":"Show more") { Task { await more(.discover) } }.disabled(paging || loading)
                     }
                 }
                 if !loading {
@@ -87,7 +103,7 @@ struct Home: View {
         .background(CanvasBackground()).toolbar {
             ToolbarItem(placement:.topBarLeading) {
                 HStack(spacing:7) {
-                    Image(systemName:"play.house.fill").foregroundStyle(store.accent)
+                    Image(systemName:"house.fill").foregroundStyle(store.accent).overlay { Image(systemName:"play.fill").font(.system(size:8)).foregroundStyle(.black).offset(y:2) }
                     Text("HomePlay").font(.title2.bold()).tracking(-0.7)
                 }
             }
@@ -100,7 +116,7 @@ struct Home: View {
         .refreshable { await refresh() }
     }
     func chip(_ label: String,_ shelf: Shelf?) -> some View {
-        Button { filter = shelf; pageError = nil } label: {
+        Button { withAnimation(reduceMotion ? nil:.easeOut(duration:0.18)) { filter = shelf }; pageError = nil } label: {
             Text(label).font(.subheadline.weight(.semibold)).padding(.horizontal,15).frame(minHeight:38)
                 .foregroundStyle(filter == shelf ? Color.black:Color.white)
                 .background(filter == shelf ? store.accent:Color.white.opacity(0.09),in:Capsule())
@@ -120,7 +136,7 @@ struct Home: View {
                 var page = try await store.catalog.shelf(shelf)
                 guard request == id, !Task.isCancelled else { return }
                 let batch = page.items.filter { $0.kind == .video }.unique(excluding:seen).freshFirst(recent)
-                page.items = Array(batch.prefix(shelf == .discover ? 12:20))
+                page.items = Array(batch.prefix(40))
                 seen += page.items
                 new[shelf] = page
                 feeds[shelf] = page
@@ -134,14 +150,14 @@ struct Home: View {
         loading = false
     }
     func more(_ shelf: Shelf) async {
-        guard !paging, !loading, var page = feeds[shelf], let next = page.next else { return }
+        guard !paging, !loading, var page = feeds[shelf], page.items.count < 100, let next = page.next else { return }
         let old = request
         paging = true; pageError = nil
         defer { paging = false }
         do {
             let more = try await store.catalog.more(shelf,token:next)
             guard old == request else { return }
-            let items = more.items.filter { $0.kind == .video }.unique(excluding:page.items)
+            let items = more.items.filter { $0.kind == .video }.unique(excluding:feeds.values.flatMap(\.items))
             page.items += items.prefix(max(0,100-page.items.count))
             page.next = items.isEmpty || more.next == next ? nil : more.next
             feeds[shelf] = page
@@ -151,10 +167,10 @@ struct Home: View {
 struct CreatorRail: View {
     @Environment(Store.self) var store
     var body: some View {
-        if !store.library.subscriptions.isEmpty {
+        if !store.follows.isEmpty {
             ScrollView(.horizontal) {
                 HStack(spacing:15) {
-                    ForEach(store.library.subscriptions) { channel in
+                    ForEach(store.follows) { channel in
                         NavigationLink(value:channel) {
                             VStack { Avatar(url:channel.artwork,size:62); Text(channel.title).lineLimit(1).font(.caption) }.frame(width:86)
                         }.buttonStyle(.plain)
@@ -174,7 +190,9 @@ struct Following: View {
         ScrollView {
             LazyVStack(alignment:.leading,spacing:20) {
                 CreatorRail()
-                if store.library.subscriptions.isEmpty {
+                if let failure = store.remoteFailure {
+                    Retry(message:failure) { Task { await store.syncFollows() } }
+                } else if store.follows.isEmpty {
                     ContentUnavailableView("Follow your favorite channels",systemImage:"person.2",description:Text("Choose Follow on a video or channel. Your subscriptions stay in this profile."))
                 } else {
                     if busy { ProgressView() }
@@ -185,13 +203,23 @@ struct Following: View {
             }.padding()
         }.background(CanvasBackground()).navigationTitle("Following")
             .task(id:revision) { await load() }
-            .onChange(of:store.library.subscriptions) { _,_ in revision = UUID() }
+            .onChange(of:store.follows) { _,_ in revision = UUID() }
             .onChange(of:store.prefs.server) { _,_ in revision = UUID() }
+            .onChange(of:store.account != nil) { _,_ in revision = UUID() }
             .refreshable { await load() }
     }
     func load() async {
         busy = true; error = nil; videos = []
-        for channel in store.library.subscriptions.prefix(10) {
+        if let account = store.account {
+            do {
+                let latest = try await account.entries("feed")
+                try Task.checkCancellation()
+                videos = latest.filter { $0.kind == .video }
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            busy = false
+            return
+        }
+        for channel in store.follows.prefix(10) {
             do {
                 let page = try await store.catalog.listing(channel)
                 guard !Task.isCancelled else { return }
@@ -204,12 +232,31 @@ struct Following: View {
 struct FollowButton: View {
     @Environment(Store.self) var store
     let channel: Entry
+    @State private var busy = false
+    @State private var failure: String?
     var body: some View {
-        let followed = store.library.subscriptions.contains { $0.id == channel.id }
+        let followed = store.follows.contains { $0.id == channel.id }
         Button(followed ? "Following":"Follow") {
-            store.library.subscriptions.toggle(channel)
+            if let account = store.account {
+                if let error = store.remoteFailure { failure = error; return }
+                busy = true
+                let profile = store.profile.id
+                Task {
+                    defer { busy = false }
+                    do {
+                        try await account.change(channel,remove:followed)
+                        guard store.profile.id == profile && account.token == store.account?.token else { return }
+                        store.remoteChannels.removeAll { $0.id == channel.id }
+                        if !followed { store.remoteChannels.insert(channel,at:0) }
+                    } catch { failure = error.localizedDescription }
+                }
+            } else { store.library.subscriptions.toggle(channel) }
         }.font(.subheadline.bold()).buttonStyle(.bordered).buttonBorderShape(.capsule)
-            .accessibilityHint("Saved in this HomePlay profile")
+            .disabled(busy)
+            .accessibilityHint(store.account == nil ? "Saved on this device":"Changes your Invidious subscriptions")
+            .alert("Subscription failed",isPresented:Binding(get:{failure != nil},set:{ if !$0 { failure = nil } })) {
+                Button("OK") {}
+            } message: { Text(failure ?? "") }
     }
 }
 struct SearchScreen: View {
@@ -238,6 +285,11 @@ struct SearchScreen: View {
             }
         }.background(CanvasBackground()).navigationTitle("Search")
             .searchable(text:$draft,prompt:"Videos, channels or a YouTube URL")
+            .searchSuggestions {
+                ForEach(store.library.searches.filter { draft.isEmpty || $0.localizedCaseInsensitiveContains(draft) }.prefix(5),id:\.self) { past in
+                    Label(past,systemImage:"clock.arrow.circlepath").searchCompletion(past)
+                }
+            }
             .onSubmit(of:.search) { submit(draft) }
             .onAppear { draft = store.query }
             .onChange(of:store.query) { _,new in draft = new }

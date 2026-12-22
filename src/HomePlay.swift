@@ -29,12 +29,34 @@ final class Store {
     }
     var accent: Color { Palette.color(prefs.accent) }
     var catalog: Catalog { Catalog(server:prefs.server) }
+    var account: Account?
+    var remoteChannels: [Entry] = []
+    var remoteFailure: String?
+    var follows: [Entry] { account == nil ? library.subscriptions : remoteChannels }
+    func restoreAccount() {
+        remoteChannels = []; remoteFailure = nil
+        account = Credentials.read(profile.id,server:prefs.server).map { Account(server:prefs.server,token:$0) }
+    }
+    func disconnect() throws {
+        try Credentials.clear(profile.id)
+        account = nil; remoteChannels = []; remoteFailure = nil
+    }
+    func syncFollows() async {
+        guard let account else { return }
+        let id = profile.id
+        do {
+            let channels = try await account.entries("subscriptions")
+            guard profile.id == id, self.account?.token == account.token else { return }
+            remoteChannels = channels; remoteFailure = nil
+        } catch { if !Task.isCancelled && id == profile.id { remoteFailure = error.localizedDescription } }
+    }
     var tab = 0
     var query = ""
     var now: Entry?
     var queue: [Entry] = []
     var back: [Entry] = []
     var start = 0.0
+    var selection = UUID()
     var error: String?
     var custom: UIImage?
     @ObservationIgnored private var saving: Task<Void,Never>?
@@ -56,6 +78,7 @@ final class Store {
         profile = saved.first ?? Profile(name:"Guest")
         others = Array(saved.dropFirst())
         custom = UIImage(contentsOfFile:iconFile.path)
+        restoreAccount()
     }
     private func scheduleSave() {
         saving?.cancel()
@@ -76,10 +99,13 @@ final class Store {
         others.append(profile)
         profile = new
         custom = UIImage(contentsOfFile:iconFile.path)
+        restoreAccount()
         save()
     }
     func remove(_ other: Profile) {
         guard other.id != profile.id else { return }
+        do { try Credentials.clear(other.id) }
+        catch { self.error = error.localizedDescription; return }
         others.removeAll { $0.id == other.id }
         try? FileManager.default.removeItem(at:Self.root.appendingPathComponent(other.id.uuidString + ".png"))
         save()
@@ -100,6 +126,7 @@ final class Store {
         if let rest { queue = rest }
         queue.removeAll { $0.id == item.id }
         start = startOver || !prefs.remember || item.live ? 0 : library.resume[item.id]?.time ?? 0
+        selection = UUID()
         now = item
     }
     func previous() {
@@ -144,6 +171,7 @@ struct CanvasBackground: View {
 struct Root: View {
     @Environment(Store.self) var store
     @State private var settings = false
+    @Environment(\.accessibilityReduceMotion) var systemReduced
     var body: some View {
         @Bindable var model = store
         TabView(selection:$model.tab) {
@@ -153,10 +181,12 @@ struct Root: View {
             stack { LibraryScreen() }.tabItem { Label("Library",systemImage:"books.vertical.fill") }.tag(3)
         }
         .id(store.profile.id)
+        .task(id:store.profile.id) { await store.syncFollows() }
         .sheet(isPresented:$settings) { SettingsScreen() }
         .sheet(isPresented:Binding(get:{store.now != nil},set:{ if !$0 { store.now = nil } })) {
             PlayerSheet()
         }
+        .environment(\.accessibilityReduceMotion,systemReduced || store.prefs.reducedMotion)
         .tint(store.accent).preferredColorScheme(.dark)
         .alert("HomePlay",isPresented:Binding(get:{store.error != nil},set:{ if !$0 { store.error = nil } })) {
             Button("OK"){ store.error = nil }

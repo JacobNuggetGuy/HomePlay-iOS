@@ -9,10 +9,8 @@ struct PlayerSheet: View {
     @State private var revision = UUID()
     @State private var detent: PresentationDetent = .large
     @State private var path: [Entry] = []
-    @State private var options = false
     @State private var description = false
-    @State private var expanded = false
-    let mini = PresentationDetent.height(116)
+    let mini = PresentationDetent.height(268)
     var body: some View {
         NavigationStack(path:$path) {
             VStack(spacing:0) {
@@ -45,12 +43,13 @@ struct PlayerSheet: View {
         .presentationDetents([mini,.large],selection:$detent)
         .presentationBackgroundInteraction(.enabled(upThrough:mini))
         .presentationDragIndicator(.visible)
-        .task(id:"\(store.now?.id ?? "")|\(revision)") { await load() }
+        .task(id:"\(store.selection)|\(revision)") { await load() }
+        .onChange(of:path) { _,path in if !path.isEmpty { session.pause() } }
         .onChange(of:session.playing) { _,value in if !value { session.record(store) } }
         .onChange(of:session.ended) { _,value in
             if value {
                 session.record(store)
-                if store.prefs.autoplay, let next { store.play(next) }
+                if (store.prefs.autoplay || !store.queue.isEmpty), let next { store.play(next) }
                 else { detent = .large }
             }
         }
@@ -102,17 +101,12 @@ struct PlayerSheet: View {
         HStack {
             ZStack {
                 Color.black
-                if session.native { NativeVideo(player:session.av) }
+                if session.native { NativeVideo(player:session.av).id(session.generation) }
                 else if session.details != nil { EmbeddedVideo(key:item.key,playback:session).id(session.generation) }
                 else { ProgressView() }
             }
-            .frame(width:small ? 96:nil,height:small ? 54:nil)
             .aspectRatio(16/9,contentMode:.fit)
-            .frame(maxHeight:small ? 54:320)
-            if small {
-                Text(item.title).font(.subheadline).lineLimit(2)
-                Spacer()
-            }
+            .frame(minHeight:200,maxHeight:small ? 206:320)
         }
     }
     @ViewBuilder func info(_ item: Entry) -> some View {
@@ -148,8 +142,8 @@ struct PlayerSheet: View {
     }
     @ViewBuilder func controls(_ item: Entry) -> some View {
         @Bindable var model = store
-        let chapters = session.details?.chapters ?? []
-        if session.native && session.duration > 0 && !item.live {
+        let chapters = session.chapters
+        if session.duration > 0 && !item.live {
             VStack(spacing:0) {
                 ProgressRail(fraction:session.position/session.duration,marks:chapters.map { Double($0.time)/session.duration }.filter { $0 > 0 && $0 < 1 }) {
                     session.seek($0 * session.duration)
@@ -221,6 +215,7 @@ struct PlayerSheet: View {
             guard !Task.isCancelled else { return }
             current.video = details.video
             current.details = details
+            current.chapters = details.chapters
             if let first = details.streams.first { current.open(first) }
             if current.native && store.prefs.sponsor {
                 current.ranges = (try? await api.sponsorRanges(entry.key)) ?? []

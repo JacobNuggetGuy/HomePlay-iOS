@@ -21,6 +21,7 @@ struct LibraryScreen: View {
                         }.onDelete { store.library.searches.remove(atOffsets:$0) }
                     }.overlay { if store.library.searches.isEmpty { ContentUnavailableView("No recent searches",systemImage:"magnifyingglass") } }.navigationTitle("Search history")
                 } label: { Label("Search history",systemImage:"magnifyingglass") }
+                if !store.library.dislikes.isEmpty { link("Disliked videos","hand.thumbsdown",\.dislikes) }
                 if !store.queue.isEmpty {
                     NavigationLink {
                         List {
@@ -32,6 +33,7 @@ struct LibraryScreen: View {
                 }
             }
             Section("Playlists") {
+                if store.account != nil { NavigationLink("Invidious playlists") { ServerPlaylists() } }
                 Button { newList = true } label: { Label("Create playlist",systemImage:"plus") }
                 ForEach(store.library.lists) { list in
                     NavigationLink {
@@ -100,6 +102,7 @@ struct SettingsScreen: View {
                                 .disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                         }.navigationTitle("Local profiles")
                     } label: { Label(store.profile.name,systemImage:"person.crop.circle") }
+                    if !store.prefs.server.isEmpty { NavigationLink("Invidious account") { AccountScreen() } }
                     NavigationLink { SourceSettings() } label: { Label("Video source & Roku",systemImage:"tv") }
                 }
                 Section("Appearance") {
@@ -130,7 +133,7 @@ struct SettingsScreen: View {
                     NavigationLink("Progress bar") { BarSettings() }
                     if !store.prefs.server.isEmpty { Toggle("Skip sponsorships",isOn:$model.profile.preferences.sponsor) }
                 } header: { Text("Player") } footer: {
-                    Text("The custom bar and SponsorBlock require native MP4 or HLS playback. When enabled, SponsorBlock receives video IDs for native playback.")
+                    Text("The custom bar appears below seekable video. SponsorBlock is optional for native MP4 or HLS playback and receives video IDs when enabled.")
                 }
                 Section("Privacy") {
                     Toggle("Watch history",isOn:$model.profile.preferences.history)
@@ -141,7 +144,7 @@ struct SettingsScreen: View {
                     Button { bunny = true } label: { Label("Bunny Hop",systemImage:"hare.fill") }
                     Link("HomePlay for iPhone · 0.1.0",destination:URL(string:"https://github.com/JacobNuggetGuy/HomePlay-iOS")!)
                     Link("Based on Playlet · AGPL v3",destination:URL(string:"https://github.com/iBicha/playlet")!)
-                } footer: { Text("Independent app. Profiles, likes, follows and playlists stay on this device. No Google sign-in.") }
+                } footer: { Text("Independent app. Likes and dislikes are local. Follows sync only with a connected Invidious account. No Google sign-in.") }
             }.navigationTitle("Settings").toolbar { Button("Done") { dismiss() } }
             .confirmationDialog("Clear history and resume points?",isPresented:$reset) {
                 Button("Clear history",role:.destructive) { store.library.history = []; store.library.searches = []; store.library.resume = [:]; store.library.recent = [] }
@@ -163,7 +166,7 @@ struct SourceSettings: View {
                 TextField("https://your.instance",text:$server).keyboardType(.URL)
                 Button("Use built-in source") { server = "" }
             } header: { Text("Invidious server • optional") } footer: {
-                Text("Leave empty for public YouTube results and embedded playback. Your chosen server receives searches and video requests. Only use a server you trust.")
+                Text("Leave empty for public YouTube results and embedded playback. Your chosen server receives searches and video requests. Changing servers disconnects your account. Only use a server you trust.")
             }
             if Bundle.main.object(forInfoDictionaryKey:"NSLocalNetworkUsageDescription") != nil {
                 Section {
@@ -178,6 +181,7 @@ struct SourceSettings: View {
                     let address = server.trimmingCharacters(in:.whitespacesAndNewlines)
                     if !address.isEmpty { _ = try Server.url(address) }
                     if !roku.isEmpty { _ = try Server.local(roku) }
+                    if address != store.prefs.server && store.account != nil { try store.disconnect() }
                     store.prefs.server = address; store.prefs.roku = roku
                     dismiss()
                 } catch { self.error = error.localizedDescription }
