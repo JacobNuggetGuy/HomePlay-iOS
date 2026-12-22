@@ -9,7 +9,7 @@ struct LibraryScreen: View {
             if !store.library.continuing.isEmpty {
                 RowShelf(title: "Continue watching", items: store.library.continuing).listRowBackground(Color.clear)
             }
-            Section(store.profile.name) {
+            Section(store.profile.displayName) {
                 link("Watch Later", "clock", \.later)
                 link("Bookmarks", "bookmark", \.bookmarks)
                 link("Liked videos", "hand.thumbsup", \.likes)
@@ -125,14 +125,20 @@ struct SettingsScreen: View {
         @Bindable var model = store
         NavigationStack {
             Form {
-                Section("On this iPhone") {
+                Section("Profile") {
                     NavigationLink {
                         List {
-                            Label(store.profile.name, systemImage: "checkmark.circle.fill")
+                            HStack {
+                                ChannelIdentity(profile: store.profile)
+                                Spacer()
+                                Image(systemName: "checkmark.circle.fill")
+                            }
                             ForEach(store.others) { other in
-                                Button(other.name) {
+                                Button {
                                     store.use(other)
                                     dismiss()
+                                } label: {
+                                    ChannelIdentity(profile: other)
                                 }
                             }.onDelete { offsets in
                                 for other in offsets.map({ store.others[$0] }) { store.remove(other) }
@@ -143,9 +149,9 @@ struct SettingsScreen: View {
                                 dismiss()
                             }
                             .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }.navigationTitle("Local profiles")
+                        }.navigationTitle("Switch profile")
                     } label: {
-                        Label(store.profile.name, systemImage: "person.crop.circle")
+                        ChannelIdentity(profile: store.profile)
                     }
                     NavigationLink {
                         YouTubeAccount()
@@ -195,7 +201,7 @@ struct SettingsScreen: View {
                     }
                     NavigationLink("Progress bar") { BarSettings() }
                     Toggle("SponsorBlock", isOn: $model.profile.preferences.sponsor)
-                    if !store.prefs.server.isEmpty {
+                    if !store.prefs.server.isEmpty || store.prefs.rokuStreams == true {
                         Toggle(
                             "Require a direct stream",
                             isOn: Binding(get: { store.prefs.nativeOnly == true }, set: { store.prefs.nativeOnly = $0 })
@@ -205,7 +211,7 @@ struct SettingsScreen: View {
                     Text("Player")
                 } footer: {
                     Text(
-                        "SponsorBlock skips sponsor segments on direct Invidious MP4 or HLS streams and receives video IDs when enabled. Require a direct stream to prevent fallback to the YouTube embed."
+                        "SponsorBlock skips sponsor segments on direct MP4 or HLS streams and receives video IDs when enabled. Require a direct stream to prevent fallback to the YouTube embed."
                     )
                 }
                 Section("Privacy") {
@@ -220,7 +226,7 @@ struct SettingsScreen: View {
                         Label("Bunny Hop", systemImage: "hare.fill")
                     }
                     Link(
-                        "HomePlay for iPhone · 1.1.1",
+                        "HomePlay for iPhone · 1.2.0",
                         destination: URL(string: "https://github.com/JacobNuggetGuy/HomePlay-iOS")!)
                     Link("Based on Playlet · AGPL v3", destination: URL(string: "https://github.com/iBicha/playlet")!)
                 } footer: {
@@ -248,6 +254,7 @@ struct SourceSettings: View {
     @Environment(\.dismiss) var dismiss
     @State private var server = ""
     @State private var roku = ""
+    @State private var streams = false
     @State private var error: String?
     var body: some View {
         Form {
@@ -266,11 +273,12 @@ struct SourceSettings: View {
             if Bundle.main.object(forInfoDictionaryKey: "NSLocalNetworkUsageDescription") != nil {
                 Section {
                     TextField("192.168.1.20:8888", text: $roku).keyboardType(.numbersAndPunctuation)
+                    Toggle("Try direct streams from Roku", isOn: $streams).disabled(roku.isEmpty)
                 } header: {
                     Text("HomePlay on Roku")
                 } footer: {
                     Text(
-                        "Enter the address shown under Remote. The phone and Roku must be on the same trusted Wi-Fi. Play and queue commands travel over local HTTP."
+                        "Enter the address shown under Remote. The phone and Roku must be on the same trusted Wi-Fi. Experimental direct playback asks the open Roku app for a compatible video URL. Video IDs and commands travel over local HTTP. Some streams only work on the TV."
                     )
                 }
             } else {
@@ -287,6 +295,8 @@ struct SourceSettings: View {
                     if address != store.prefs.server && store.account != nil { try store.disconnect() }
                     store.prefs.server = address
                     store.prefs.roku = roku
+                    store.prefs.rokuStreams = streams && !roku.isEmpty
+                    if address.isEmpty && store.prefs.rokuStreams != true { store.prefs.nativeOnly = false }
                     dismiss()
                 } catch { self.error = error.localizedDescription }
             }
@@ -294,6 +304,7 @@ struct SourceSettings: View {
             .onAppear {
                 server = store.prefs.server
                 roku = store.prefs.roku
+                streams = store.prefs.rokuStreams == true
             }
     }
 }

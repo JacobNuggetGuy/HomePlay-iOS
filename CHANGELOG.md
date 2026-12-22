@@ -1,5 +1,10 @@
 # HomePlay for iPhone
 
+## 1.2.0 · Build 4
+
+- Display YouTube channel identities and recent subscription uploads. Preserve Google API failure reasons.
+- Introduce full-screen player navigation and native on-video controls for direct streams. Add optional Roku stream lookup.
+
 ## 1.1.1 · Build 3
 
 - Bundle the public Google iOS client ID, verify the callback scheme in the IPA and separate Roku activation from iPhone sign-in.

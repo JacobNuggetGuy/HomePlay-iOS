@@ -3,31 +3,31 @@ import SwiftUI
 
 struct PlayerSheet: View {
     @Environment(Store.self) var store
-    @Environment(\.dismiss) var dismiss
+    @Environment(\.accessibilityVoiceOverEnabled) var voiceOver
     @Environment(\.scenePhase) var phase
     @State private var session = Playback()
     @State private var revision = UUID()
-    @State private var detent: PresentationDetent = .large
+    @State private var mini = false
+    @State private var revealed = true
+    @State private var pulse = UUID()
     @State private var path: [Entry] = []
     @State private var description = false
     @State private var showRoku = false
     @State private var casting = false
     @State private var wide = false
-    let mini = PresentationDetent.height(268)
+
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
                 if let entry = store.now {
-                    header(entry)
+                    if !wide || !session.native { header(entry) }
                     if let current = session.video, current.id == entry.id {
                         video(current)
-                        if wide && detent == .large { controls(current).padding(.horizontal) }
-                        if detent == .large && !wide {
+
+                        if !mini && !wide {
                             ScrollView {
                                 LazyVStack(alignment: .leading, spacing: 16) {
-                                    if session.details != nil && (session.native || !session.blocked) {
-                                        controls(current)
-                                    }
+                                    if session.native { options(current) }
                                     info(current)
                                     if session.ended, let next {
                                         Text("Up next").font(.title2.bold())
@@ -48,13 +48,30 @@ struct PlayerSheet: View {
             }.background(CanvasBackground()).navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: Entry.self) { Listing(item: $0) }
         }
-        .presentationDetents([mini, .large], selection: $detent)
-        .presentationBackgroundInteraction(.enabled(upThrough: mini))
-        .presentationDragIndicator(.visible)
+        .frame(maxWidth: .infinity, maxHeight: mini ? 260 : .infinity)
+        .background(Color.black.ignoresSafeArea())
+        .padding(.bottom, mini ? 66 : 0)
+        .statusBarHidden(wide)
+        .onChange(of: session.error) { _, error in
+            if error != nil {
+                wide = false
+                mini = false
+                revealed = true
+            }
+        }
+        .onChange(of: session.playing) { _, playing in
+            if !playing { revealed = true }
+            pulse = UUID()
+        }
+        .task(id: pulse) {
+            guard session.playing && session.native && !voiceOver else { return }
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            if session.playing && !voiceOver { revealed = false }
+        }
         .task(id: "\(store.selection)|\(revision)") { await load() }
         .task(id: session.native ? session.generation : nil) {
             let current = session
-            guard let video = current.video, store.prefs.sponsor, !store.prefs.server.isEmpty else { return }
+            guard let video = current.video, store.prefs.sponsor else { return }
             // Only request segments after a compatible stream is selected.
             guard current.native else { return }
             guard !video.live else { return }
@@ -70,7 +87,12 @@ struct PlayerSheet: View {
         .onChange(of: session.ended) { _, value in
             if value {
                 session.record(store)
-                if store.prefs.autoplay || !store.queue.isEmpty, let next { store.play(next) } else { detent = .large }
+                if store.prefs.autoplay || !store.queue.isEmpty, let next {
+                    store.play(next)
+                } else {
+                    mini = false
+                    wide = false
+                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification)) { event in
@@ -100,22 +122,24 @@ struct PlayerSheet: View {
         HStack(spacing: 16) {
             Button {
                 wide = false
-                detent = detent == mini ? .large : mini
+                mini.toggle()
             } label: {
-                Image(systemName: detent == mini ? "chevron.up" : "chevron.down").frame(width: 36, height: 36)
-            }.accessibilityLabel(detent == mini ? "Expand player" : "Minimize player")
+                Image(systemName: mini ? "chevron.up" : "chevron.down").frame(width: 36, height: 36)
+            }.accessibilityLabel(mini ? "Expand player" : "Minimize player")
             Text(session.ended ? "Playback finished" : entry.author.isEmpty ? "HomePlay" : entry.author)
                 .font(.subheadline.weight(.medium)).lineLimit(1)
             Spacer()
-            if detent == mini {
+            if mini {
                 Button {
                     session.toggle()
                 } label: {
                     Image(systemName: session.playing ? "pause.fill" : "play.fill")
                 }
             }
-            if detent == .large && !session.blocked {
+            if !mini && !session.blocked {
                 Button {
+                    revealed = true
+                    pulse = UUID()
                     wide.toggle()
                 } label: {
                     Image(
@@ -135,7 +159,7 @@ struct PlayerSheet: View {
                 Label("Roku", systemImage: "tv").labelStyle(.iconOnly).frame(width: 40, height: 44)
             }.disabled(casting)
             Button {
-                dismiss()
+                store.now = nil
             } label: {
                 Image(systemName: "xmark.circle.fill").font(.title2).frame(width: 40, height: 40)
             }.accessibilityLabel("Close player")
@@ -150,22 +174,40 @@ struct PlayerSheet: View {
                 try await store.catalog.cast(entry, to: store.prefs.roku, time: old.position, queue: queue)
                 if !queue { old.pause() }
                 wide = false
-                detent = .large
+                mini = false
                 old.notice = queue ? "Added to Roku queue" : "Sent to Roku"
             } catch {
                 wide = false
-                detent = .large
+                mini = false
                 old.notice = "Check that HomePlay is open on the same Wi-Fi. " + error.localizedDescription
             }
         }
     }
     @ViewBuilder func video(_ item: Entry) -> some View {
-        let small = detent == mini
-        HStack {
+        GeometryReader { geo in
             ZStack {
                 Color.black
                 if session.native {
                     NativeVideo(player: session.av).id(session.generation)
+                        .allowsHitTesting(false)
+                    Color.clear.contentShape(Rectangle()).onTapGesture {
+                        revealed.toggle()
+                        pulse = UUID()
+                    }.accessibilityHidden(true)
+                    if !mini && (revealed || voiceOver || !session.playing) {
+                        LinearGradient(
+                            colors: [.black.opacity(0.56), .clear, .black.opacity(0.8)], startPoint: .top,
+                            endPoint: .bottom
+                        ).allowsHitTesting(false)
+                        VStack(spacing: 0) {
+                            if wide { header(item) }
+                            Spacer(minLength: 0)
+                            transport(item)
+                            Spacer(minLength: 0)
+                            timeline(item)
+                        }.padding(.horizontal, 14).padding(.bottom, 6)
+                            .simultaneousGesture(TapGesture().onEnded { pulse = UUID() })
+                    }
                 } else if session.blocked {
                     Art(url: item.artwork)
                 } else if session.details != nil {
@@ -173,9 +215,17 @@ struct PlayerSheet: View {
                 } else {
                     ProgressView()
                 }
-            }
-            .aspectRatio(16 / 9, contentMode: .fit)
-            .frame(minHeight: small ? 200 : 115, maxHeight: small ? 206 : wide ? .infinity : 320).clipped()
+            }.frame(width: geo.size.width, height: geo.size.height).clipped()
+        }
+        .frame(height: mini ? 204 : wide ? nil : max(200, min(320, UIScreen.main.bounds.width * 9 / 16)))
+        .frame(maxHeight: wide ? .infinity : nil)
+        if !mini && !session.native && !session.blocked && session.details != nil {
+            // The iframe cannot be covered by app UI. Keep its compact controls adjacent.
+            VStack(spacing: 0) {
+                timeline(item)
+                transport(item)
+                if !wide { options(item) }
+            }.padding(.horizontal, 14).padding(.bottom, 6).background(.black)
         }
     }
     @ViewBuilder func info(_ item: Entry) -> some View {
@@ -188,6 +238,7 @@ struct PlayerSheet: View {
                 }
                 if session.native && store.prefs.nativeOnly != true {
                     Button("Use embed") {
+                        wide = false
                         session.stop()
                         session.stream = nil
                         session.error = nil
@@ -198,7 +249,11 @@ struct PlayerSheet: View {
         }
         if session.native, let status = session.sponsorStatus { Label(status, systemImage: "shield").font(.caption) }
         if let notice = session.notice { Text(notice).font(.footnote).foregroundStyle(store.accent) }
-        Text(item.title).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
+        if session.native || session.blocked {
+            Text(item.title).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
+        } else {
+            DisclosureGroup("Video title") { Text(item.title).textSelection(.enabled) }
+        }
         Stats(item: item)
         if let creator = item.creator {
             HStack {
@@ -241,8 +296,7 @@ struct PlayerSheet: View {
             }.buttonStyle(.bordered).buttonBorderShape(.capsule)
         }.scrollIndicators(.hidden)
     }
-    @ViewBuilder func controls(_ item: Entry) -> some View {
-        @Bindable var model = store
+    @ViewBuilder func timeline(_ item: Entry) -> some View {
         let chapters = session.chapters
         if session.duration > 0 && !item.live {
             VStack(spacing: 0) {
@@ -259,6 +313,8 @@ struct PlayerSheet: View {
                 }.font(.caption.monospacedDigit())
             }
         }
+    }
+    func transport(_ item: Entry) -> some View {
         HStack {
             Button {
                 store.previous()
@@ -299,7 +355,11 @@ struct PlayerSheet: View {
                 Label("Next", systemImage: "forward.end.fill")
             }.disabled(next == nil)
         }.labelStyle(.iconOnly).font(.title3).padding(.horizontal, 12)
-        HStack {
+    }
+    func options(_ item: Entry) -> some View {
+        @Bindable var model = store
+        let chapters = session.chapters
+        return HStack {
             Button {
                 session.toggleMute()
             } label: {
@@ -354,9 +414,10 @@ struct PlayerSheet: View {
         guard let entry = store.now else { return }
         session.record(store)
         session.stop()
-        wide = false
+        revealed = true
+        pulse = UUID()
         path = []
-        detent = .large
+        mini = false
         description = false
         let current = Playback()
         current.profileID = store.profile.id
@@ -366,9 +427,19 @@ struct PlayerSheet: View {
         session = current
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         let api = store.catalog
-        if api.server.isEmpty { current.details = Details(video: entry) }
+        let useRoku =
+            store.prefs.rokuStreams == true && !store.prefs.roku.isEmpty
+            && Bundle.main.object(forInfoDictionaryKey: "NSLocalNetworkUsageDescription") != nil
+        let address = store.prefs.roku
+        if api.server.isEmpty && !useRoku { current.details = Details(video: entry) }
+        async let tv: [Stream]? = useRoku ? try? await api.rokuStreams(for: entry, address: address) : nil
         do {
-            let details = try await api.details(entry)
+            var details = try await api.details(entry)
+            if let tv = await tv, !tv.isEmpty {
+                details.streams = tv + details.streams
+            } else if useRoku {
+                current.notice = "No compatible Roku stream. Check that HomePlay is open on the TV."
+            }
             guard !Task.isCancelled else { return }
             current.video = details.video
             current.details = details
@@ -377,10 +448,14 @@ struct PlayerSheet: View {
 
         } catch {
             guard !Task.isCancelled else { return }
-            current.details = Details(video: entry)
+            let streams = await tv ?? []
+            guard !Task.isCancelled else { return }
+            current.details = Details(video: entry, streams: streams)
+            if let first = streams.first { current.open(first) }
             current.notice = "Video details unavailable. \(error.localizedDescription)"
         }
-        if !api.server.isEmpty && !current.native && store.prefs.nativeOnly == true {
+        if (!api.server.isEmpty || useRoku) && !current.native && store.prefs.nativeOnly == true {
+            wide = false
             current.blocked = true
             current.error = "No playable direct stream. Try a different server or allow embedded playback."
             return

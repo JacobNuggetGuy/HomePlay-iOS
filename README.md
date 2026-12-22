@@ -18,7 +18,7 @@
 
 HomePlay brings the [Roku project](https://github.com/JacobNuggetGuy/HomePlay) to iPhone with native SwiftUI navigation, custom playback controls and a library for each person who uses the phone. Built against the iOS 26 SDK, the system tab bar adopts Liquid Glass on iOS 26. Older phones use their native tab bar.
 
-**1.1.1 · iPhone.** This is an independent client. Public feeds and embedded playback depend on YouTube availability. Read the [compatibility notes](docs/PORT.md) before installing.
+**1.2.0 · iPhone.** This is an independent client. Public feeds and embedded playback depend on YouTube availability. Read the [compatibility notes](docs/PORT.md) before installing.
 
 | Home | Search | Following | Library |
 | --- | --- | --- | --- |
