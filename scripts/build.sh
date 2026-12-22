@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
 xcodebuild -version
+echo "::notice::Building with $(xcodebuild -version | head -1), iOS $(xcrun --sdk iphoneos --show-sdk-version)"
 app=dist/Payload/HomePlay.app
 mkdir -p "$app"
 xcrun --sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios17.0 -sdk "$sdk" -O -whole-module-optimization src/*.swift -o "$app/HomePlay" -framework Foundation -framework UIKit -framework SwiftUI

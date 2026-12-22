@@ -10,14 +10,20 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: scripts/check.sh
       - run: scripts/build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: app-ipa
           path: dist/HomePlay-unsigned.ipa
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: buildbox-source
           path: dist/HomePlay-source.zip
+      - name: Launch on iPhone Simulator
+        run: scripts/simulator.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: simulator-home
+          path: .build/Home.png
