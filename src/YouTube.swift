@@ -164,7 +164,8 @@ extension Store {
                         tasks.addTask { @MainActor in
                             do {
                                 let items = try await GoogleLogin.get(
-                                    "playlistItems", ["part": "snippet", "playlistId": list, "maxResults": "3"],
+                                    "playlistItems",
+                                    ["part": "snippet,contentDetails", "playlistId": list, "maxResults": "6"],
                                     token: token)
                                 return YouTubeData.uploads(items, channel: channel)
                             } catch let error as YouTubeFailure
@@ -185,11 +186,12 @@ extension Store {
                     let status = try await GoogleLogin.get(
                         "videos",
                         [
-                            "part": "snippet", "id": videos.map(\.key).joined(separator: ","),
-                            "fields": "items(id,snippet(liveBroadcastContent,description))",
+                            "part": "snippet,contentDetails,statistics", "id": videos.map(\.key).joined(separator: ","),
+                            "fields":
+                                "items(id,snippet(liveBroadcastContent,description,publishedAt),contentDetails(duration),statistics(viewCount))",
                         ],
                         token: token)
-                    videos = YouTubeData.broadcastStatus(status, for: videos)
+                    videos = YouTubeData.videoMetadata(status, for: videos)
                 } catch {
                     if active() { youtubeError = error.localizedDescription }
                 }

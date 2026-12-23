@@ -7,6 +7,7 @@ final class Playback {
     let av = AVPlayer()
     weak var web: WKWebView?
     var stream: Stream?
+    private var attemptedStreams = Set<URL>()
     var position = 0.0
     var duration = 0.0
     var playing = false
@@ -74,6 +75,7 @@ final class Playback {
         let keepPlaying = playing || !started
         pause()
         stream = source
+        attemptedStreams.insert(source.url)
         ready = false
         error = nil
         ended = false
@@ -103,7 +105,14 @@ final class Playback {
     func tick(_ store: Store) {
         if native, let item = av.currentItem {
             if item.status == .failed {
-                error = "Stream failed. Choose another quality or try the YouTube player."
+                if !started && attemptedStreams.count < 3,
+                    let alternate = details?.streams.first(where: { !attemptedStreams.contains($0.url) })
+                {
+                    open(alternate)
+                } else {
+                    error = "The direct stream couldn’t play. Retry, change quality or choose another source."
+                    playing = false
+                }
                 return
             }
             ready = item.status == .readyToPlay

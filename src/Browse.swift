@@ -636,6 +636,16 @@ struct Results: View {
             LazyVStack(alignment: .leading, spacing: 20) {
                 if let item {
                     if item.kind == .channel {
+                        if let banner = page.banner {
+                            AsyncImage(url: banner) { phase in
+                                if case .success(let image) = phase {
+                                    Color.clear.aspectRatio(4, contentMode: .fit)
+                                        .overlay { image.resizable().scaledToFill() }
+                                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                        }
                         HStack {
                             Avatar(url: item.artwork, size: 60)
                             Text(item.title).font(.headline)
@@ -676,7 +686,7 @@ struct Results: View {
         do {
             var incoming: Page
             if let item {
-                incoming = try await store.catalog.listing(item, popular: popular, next: page.next)
+                incoming = try await store.catalog.listing(item, popular: popular, next: page.next, includeBanner: true)
             } else if let link = Entry.pasted(query) {
                 incoming = Page(items: [link])
             } else {
@@ -687,13 +697,24 @@ struct Results: View {
                     })
                 {
                     let latest = try? await store.catalog.listing(match)
-                    incoming.items =
-                        [match] + Array((latest?.items ?? []).filter { $0.kind == .video }.prefix(3)) + incoming.items
+                    let searchItems = Dictionary(uniqueKeysWithValues: incoming.items.unique().map { ($0.id, $0) })
+                    let recent = (latest?.items ?? []).filter { $0.kind == .video }.prefix(3).map { item in
+                        var enriched = item
+                        if let searchItem = searchItems[item.id] {
+                            enriched.views = firstText(item.views, searchItem.views)
+                            enriched.age = firstText(item.age, searchItem.age)
+                        }
+                        return enriched
+                    }
+                    incoming.items = [match] + recent + incoming.items
                 }
             }
             try Task.checkCancellation()
             let more = incoming.items.unique(excluding: page.items)
-            if page.items.isEmpty { page.summary = incoming.summary }
+            if page.items.isEmpty {
+                page.summary = incoming.summary
+                page.banner = incoming.banner
+            }
             page.items += more.prefix(max(0, 200 - page.items.count))
             page.next = more.isEmpty || incoming.next == page.next ? nil : incoming.next
             pending = revision

@@ -219,7 +219,7 @@ struct SettingsScreen: View {
                         Label("Bunny Hop", systemImage: "hare.fill")
                     }
                     Link(
-                        "HomePlay for iPhone · 1.3.0",
+                        "HomePlay for iPhone · 1.3.1",
                         destination: URL(string: "https://github.com/JacobNuggetGuy/HomePlay-iOS")!)
                     Link("Based on Playlet · AGPL v3", destination: URL(string: "https://github.com/iBicha/playlet")!)
                 } header: {
@@ -252,7 +252,7 @@ struct HomeFeedSettings: View {
                 Text("Content filters")
             } footer: {
                 Text(
-                    "Filters apply to Home and use the labels your video source provides. Live streams are still available in the Live tab."
+                    "With Hide Shorts on, Home also hides uploads of three minutes or less when the format is unknown. Some ordinary short videos may be hidden. Live streams remain available in the Live tab."
                 )
             }
             Section("Sections") {
@@ -293,12 +293,10 @@ struct PlaybackSettings: View {
             }
             Section {
                 Toggle("SponsorBlock", isOn: $model.profile.preferences.sponsor)
-                if !store.prefs.server.isEmpty || store.prefs.rokuStreams == true {
-                    Toggle(
-                        "Require a direct stream",
-                        isOn: Binding(get: { store.prefs.nativeOnly == true }, set: { store.prefs.nativeOnly = $0 })
-                    )
-                }
+                Toggle(
+                    "Require a direct stream",
+                    isOn: Binding(get: { store.prefs.nativeOnly == true }, set: { store.prefs.nativeOnly = $0 })
+                )
             } header: {
                 Text("Streaming")
             } footer: {
@@ -358,7 +356,6 @@ struct SourceSettings: View {
                     store.prefs.server = address
                     store.prefs.roku = roku
                     store.prefs.rokuStreams = streams && !roku.isEmpty
-                    if address.isEmpty && store.prefs.rokuStreams != true { store.prefs.nativeOnly = false }
                     dismiss()
                 } catch { self.error = error.localizedDescription }
             }

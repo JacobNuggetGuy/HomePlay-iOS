@@ -35,6 +35,34 @@ func hasShortsTag(_ title: String) -> Bool {
     title.range(of: "(?i)(?:^|[^[:alnum:]_])#shorts(?:$|[^[:alnum:]_])", options: .regularExpression) != nil
 }
 
+private func uploadAge(_ value: String) -> String {
+    guard !value.isEmpty else { return "" }
+    let date = try? Date.ISO8601FormatStyle().parse(value)
+    return date?.formatted(.relative(presentation: .named)) ?? ""
+}
+
+private func viewCount(_ value: String) -> String {
+    guard let count = Int(value), count >= 0 else { return "" }
+    return count.formatted(.number.notation(.compactName)) + " views"
+}
+
+private func videoStats(_ values: [String]) -> (views: String, age: String) {
+    let parts = values.flatMap { $0.components(separatedBy: CharacterSet(charactersIn: "•·")) }
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+    let views =
+        parts.first {
+            let words = $0.lowercased()
+            return words.hasSuffix(" views") || words.hasSuffix(" view") || words.contains(" watching")
+        } ?? ""
+    let age =
+        parts.first {
+            let words = $0.lowercased()
+            return words.hasSuffix(" ago") || words.hasPrefix("streamed ") || words.hasPrefix("premiered ")
+                || words.hasPrefix("published ") || words == "yesterday" || words == "today"
+        } ?? ""
+    return (views, age)
+}
+
 enum Decode {
     static func entry(_ row: JSON) -> Entry? {
         let video = row.str("videoId")
@@ -46,17 +74,23 @@ enum Decode {
         let name = row.str("author")
         guard Entry.valid(key) else { return nil }
         let seconds = Double(row.str("lengthSeconds")) ?? 0
-        var views = row.str("viewCountText")
-        if views.isEmpty, let n = Int(row.str("viewCount")) {
-            views = n.formatted(.number.notation(.compactName)) + " views"
+        let stats = videoStats((row["lines"] as? [String] ?? []) + [row.str("shortViewCountText")])
+        let views = firstText(row.str("viewCountText"), stats.views, viewCount(row.str("viewCount")))
+        let published = Double(row.str("published")).flatMap { epoch in
+            epoch.isFinite && epoch > 0 ? Date(timeIntervalSince1970: epoch) : nil
         }
+        let age = firstText(
+            row.str("publishedText"), stats.age, published?.formatted(.relative(presentation: .named)) ?? "")
+        let short: Bool? =
+            row.str("type") == "short" || hasShortsTag(row.str("title"))
+            ? true : row["isShort"] as? Bool
         let avatar = row.art("authorThumbnails")
         let image = kind == .channel ? avatar : (row.art("videoThumbnails") ?? row.art("playlistThumbnail"))
         return Entry(
             kind: kind, key: key, title: firstText(row.str("title"), name), author: name, channel: channel,
-            image: image, avatar: avatar, views: views, age: row.str("publishedText"),
-            duration: seconds > 0 ? clock(seconds) : "", live: row["liveNow"] as? Bool == true,
-            shortForm: row["isShort"] as? Bool == true || row.str("type") == "short" || hasShortsTag(row.str("title")),
+            image: image, avatar: avatar, views: views, age: age,
+            duration: seconds > 0 ? clock(seconds) : row.str("lengthText"), live: row["liveNow"] as? Bool == true,
+            shortForm: short,
             upcomingLive: row["isUpcoming"] as? Bool == true)
     }
     static func page(_ raw: Any) throws -> Page {
@@ -120,7 +154,8 @@ enum PublicFeed {
             kind: kind, key: key, title: row.str("title"), author: row.str(by), channel: channel,
             image: row.art("thumbnail") ?? row.rows("thumbnails").first?.art("thumbnails"), avatar: avatar,
             views: firstText(row.str("shortViewCountText"), row.str("viewCountText"), row.str("subscriberCountText")),
-            age: row.str("publishedTimeText"), duration: row.str("lengthText"), live: live, shortForm: short,
+            age: row.str("publishedTimeText"), duration: row.str("lengthText"), live: live,
+            shortForm: short ? true : nil,
             upcomingLive: row["upcomingEventData"] != nil || styles.contains { $0.contains("UPCOMING") })
     }
     static func lockup(_ n: JSON) -> Entry? {
@@ -129,8 +164,11 @@ enum PublicFeed {
         let title = meta.str("title")
         guard Entry.valid(key), !title.isEmpty else { return nil }
         let rows = meta.field("metadata").field("contentMetadataViewModel").rows("metadataRows")
-        let artist = rows.first?.rows("metadataParts").first?.str("text") ?? ""
-        let stats = rows.dropFirst().first?.rows("metadataParts").map { $0.str("text") } ?? []
+        let parts = rows.flatMap { $0.rows("metadataParts").map { $0.str("text") } }
+        let stats = videoStats(parts)
+        let lead = parts.first ?? ""
+        let leadingStats = videoStats([lead])
+        let artist = leadingStats.views.isEmpty && leadingStats.age.isEmpty ? lead : ""
         var channel = ""
         var duration = ""
         var live = false
@@ -143,6 +181,7 @@ enum PublicFeed {
             return false
         }
         walk(n.field("contentImage")) { k, v in
+            if k == "reelWatchEndpoint" { short = true }
             if k == "thumbnailBadgeViewModel" {
                 let text = v.str("text")
                 let style = v.str("badgeStyle")
@@ -153,14 +192,20 @@ enum PublicFeed {
             }
             return false
         }
+        // The tap target can identify a Short even on a lockup labeled as a video.
+        if n.field("rendererContext").field("commandContext").field("onTap").field("innertubeCommand")[
+            "reelWatchEndpoint"] != nil
+        {
+            short = true
+        }
         let image = n.field("contentImage").field("thumbnailViewModel").art("image")
         let avatar = meta.field("image").field("decoratedAvatarViewModel").field("avatar").field("avatarViewModel").art(
             "image")
         return Entry(
             kind: n.str("contentType").contains("PLAYLIST") ? .playlist : .video, key: key, title: title,
-            author: artist, channel: channel, image: image, avatar: avatar, views: stats.first ?? "",
-            age: stats.dropFirst().first ?? "", duration: duration, live: live && !upcoming,
-            shortForm: short, upcomingLive: upcoming)
+            author: artist, channel: channel, image: image, avatar: avatar, views: stats.views,
+            age: stats.age, duration: duration, live: live && !upcoming,
+            shortForm: short ? true : nil, upcomingLive: upcoming)
     }
     static func short(_ n: JSON) -> Entry? {
         let key = firstText(
@@ -201,6 +246,13 @@ enum PublicFeed {
         result.items = result.items.unique()
         return result
     }
+    static func channelBanner(_ raw: JSON) -> URL? {
+        let header = raw.field("header")
+        return header.field("pageHeaderRenderer").field("content").field("pageHeaderViewModel")
+            .field("banner").field("imageBannerViewModel").art("image")
+            ?? header.field("c4TabbedHeaderRenderer").art("banner")
+            ?? header.field("carouselHeaderRenderer").art("banner")
+    }
     static func details(_ raw: JSON, _ fallback: Entry) throws -> Details {
         var result = Details(video: fallback)
         result.related = try parse(raw).items.filter { $0.kind == .video && $0.key != fallback.key }
@@ -231,9 +283,9 @@ struct HTTPFailure: LocalizedError {
 }
 struct Catalog {
     let server: String
-    private func send(_ request: URLRequest) async throws -> Data {
+    private func send(_ request: URLRequest, timeout: TimeInterval = 15) async throws -> Data {
         var req = request
-        req.timeoutInterval = 15
+        req.timeoutInterval = timeout
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.httpShouldHandleCookies = false
         let (data, response) = try await URLSession.shared.data(for: req)
@@ -243,10 +295,12 @@ struct Catalog {
         guard data.count <= 12_000_000 else { throw Problem.format }
         return data
     }
-    private func api(_ endpoint: String, _ args: [String: String] = [:]) async throws -> Any {
+    private func api(_ endpoint: String, _ args: [String: String] = [:], timeout: TimeInterval = 15) async throws -> Any
+    {
         let url = try Server.url(server).appendingPathComponent("api/v1/" + endpoint)
         let data = try await send(
-            URLRequest(url: url.appending(queryItems: args.map { URLQueryItem(name: $0.key, value: $0.value) })))
+            URLRequest(url: url.appending(queryItems: args.map { URLQueryItem(name: $0.key, value: $0.value) })),
+            timeout: timeout)
         return try JSONSerialization.jsonObject(with: data)
     }
     private func web(_ endpoint: String, _ params: JSON) async throws -> JSON {
@@ -348,7 +402,9 @@ struct Catalog {
         }
         return try await search(shelf.query, kind: .video, next: token)
     }
-    func listing(_ item: Entry, popular: Bool = false, next: String? = nil) async throws -> Page {
+    func listing(_ item: Entry, popular: Bool = false, next: String? = nil, includeBanner: Bool = false) async throws
+        -> Page
+    {
         guard Entry.valid(item.key) else { throw Problem.format }
         let channel = item.kind == .channel
         var page: Page
@@ -356,11 +412,21 @@ struct Catalog {
             var body: JSON =
                 channel ? ["browseId": item.key, "params": "EgZ2aWRlb3PyBgQKAjoA"] : ["browseId": "VL" + item.key]
             if let next { body = ["continuation": next] }
-            page = try await PublicFeed.parse(web("browse", body))
+            let raw = try await web("browse", body)
+            page = try PublicFeed.parse(raw)
+            if channel && includeBanner && next == nil {
+                page.banner = PublicFeed.channelBanner(raw)
+                page.summary = raw.field("metadata").field("channelMetadataRenderer").str("description")
+            }
         } else {
             var args = channel ? ["sort_by": popular ? "popular" : "newest"] : [:]
             args["continuation"] = next
+            async let info = channel && includeBanner && next == nil ? channelInfo(item.key) : nil
             page = try await Decode.page(api(channel ? "channels/\(item.key)/videos" : "playlists/\(item.key)", args))
+            if let details = await info {
+                page.banner = details.banner
+                page.summary = firstText(details.summary, page.summary)
+            }
         }
         if channel {
             for index in page.items.indices where page.items[index].kind == .video {
@@ -370,6 +436,10 @@ struct Catalog {
             }
         }
         return page
+    }
+    private func channelInfo(_ key: String) async -> (banner: URL?, summary: String)? {
+        guard let channel = try? await api("channels/" + key, timeout: 5) as? JSON else { return nil }
+        return (channel.art("authorBanners"), channel.str("description"))
     }
     func details(_ item: Entry) async throws -> Details {
         guard Entry.valid(item.key) else { throw Problem.format }
@@ -460,18 +530,44 @@ enum YouTubeData {
         return Entry(
             kind: .channel, key: key, title: s.str("title"), author: s.str("customUrl"), image: photo, avatar: photo)
     }
-    static func broadcastStatus(_ response: JSON, for videos: [Entry]) -> [Entry] {
+    static func videoMetadata(_ response: JSON, for videos: [Entry]) -> [Entry] {
         let metadata = response.rows("items").reduce(into: [String: JSON]()) { result, item in
-            result[item.str("id")] = item.field("snippet")
+            result[item.str("id")] = item
         }
         return videos.map { entry in
-            guard let snippet = metadata[entry.key] else { return entry }
+            guard let item = metadata[entry.key] else { return entry }
+            let snippet = item.field("snippet")
             var video = entry
             video.live = snippet.str("liveBroadcastContent") == "live"
             video.upcomingLive = snippet.str("liveBroadcastContent") == "upcoming"
-            video.shortForm = entry.shortForm == true || hasShortsTag(String(snippet.str("description").prefix(500)))
+            if hasShortsTag(String(snippet.str("description").prefix(500))) { video.shortForm = true }
+            if let length = duration(item.field("contentDetails").str("duration")), length > 0 {
+                video.duration = clock(length)
+            }
+            video.views = firstText(viewCount(item.field("statistics").str("viewCount")), entry.views)
+            video.age = firstText(uploadAge(snippet.str("publishedAt")), entry.age)
             return video
         }
+    }
+    static func duration(_ iso: String) -> Double? {
+        guard iso.hasPrefix("PT"), iso.count > 2 else { return nil }
+        var amount = ""
+        var total = 0.0
+        for character in iso.dropFirst(2) {
+            if character.isASCII && character.isNumber {
+                amount.append(character)
+                continue
+            }
+            guard let number = Double(amount), number.isFinite else { return nil }
+            switch character {
+            case "H": total += number * 3600
+            case "M": total += number * 60
+            case "S": total += number
+            default: return nil
+            }
+            amount = ""
+        }
+        return amount.isEmpty && total < 1_000_000_000 ? total : nil
     }
     static func uploads(_ response: JSON, channel: Entry) -> [(String, Entry)] {
         response.rows("items").compactMap { item in
@@ -483,7 +579,9 @@ enum YouTubeData {
                 Entry(
                     key: key, title: s.str("title"), author: channel.title, channel: channel.key,
                     image: secureURL(s.field("thumbnails").field("high").str("url")), avatar: channel.artwork,
-                    shortForm: hasShortsTag(s.str("title")))
+                    age: uploadAge(
+                        firstText(item.field("contentDetails").str("videoPublishedAt"), s.str("publishedAt"))),
+                    shortForm: hasShortsTag(s.str("title")) ? true : nil)
             )
         }
     }

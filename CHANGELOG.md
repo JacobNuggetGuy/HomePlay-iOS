@@ -1,5 +1,11 @@
 # HomePlay for iPhone
 
+## 1.3.1 · Build 7
+
+- Keep unclassified Shorts out of Home using upload duration and the source’s Shorts metadata.
+- Recover more views and upload times on search and channel cards. Show channel banners when available.
+- Keep a single set of transport controls in either player and explain how to restore direct playback when a source falls back.
+
 ## 1.3.0 · Build 6
 
 - Add Home filters for Shorts and for live and upcoming streams.

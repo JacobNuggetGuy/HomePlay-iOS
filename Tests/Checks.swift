@@ -78,10 +78,15 @@ import Foundation
         var filters = saved.preferences
         filters.hideHomeLive = true
         precondition(!filters.allowsHome(short) && !filters.allowsHome(live) && !filters.allowsHome(upcoming))
-        precondition(filters.allowsHome(shortDuration))
+        precondition(!filters.allowsHome(shortDuration))
+        var verifiedTrailer = shortDuration
+        verifiedTrailer.shortForm = false
+        precondition(filters.allowsHome(verifiedTrailer))
+        precondition(!filters.allowsHome(a))
+        precondition(YouTubeData.duration("PT1H42M3S") == 6123)
         filters.hideHomeShorts = false
         precondition(filters.allowsHome(short))
-        let enriched = YouTubeData.broadcastStatus(
+        let enriched = YouTubeData.videoMetadata(
             [
                 "items": [
                     ["id": a.key, "snippet": ["liveBroadcastContent": "live"]],
@@ -96,6 +101,52 @@ import Foundation
                 #"{"kind":"video","key":"old1","title":"Old","author":"","channel":"","views":"","age":"","duration":"","live":false}"#
                     .utf8))
         precondition(legacy.shortForm == nil && legacy.upcomingLive == nil)
+        let currentLockup: JSON = [
+            "contentId": a.key,
+            "metadata": [
+                "lockupMetadataViewModel": [
+                    "title": ["content": "Channel upload"],
+                    "metadata": [
+                        "contentMetadataViewModel": [
+                            "metadataRows": [
+                                ["metadataParts": [["text": ["content": "82K views • 22 hours ago"]]]]
+                            ]
+                        ]
+                    ],
+                ]
+            ],
+        ]
+        let result = PublicFeed.lockup(currentLockup)!
+        precondition(result.views == "82K views" && result.age == "22 hours ago" && result.author.isEmpty)
+        var vertical = currentLockup
+        vertical["rendererContext"] = [
+            "commandContext": ["onTap": ["innertubeCommand": ["reelWatchEndpoint": ["videoId": a.key]]]]
+        ]
+        precondition(PublicFeed.lockup(vertical)?.shortForm == true)
+        let poster: JSON = ["image": ["sources": [["width": 1024, "url": "https://example.com/banner.jpg"]]]]
+        let channelPage: JSON = [
+            "header": [
+                "pageHeaderRenderer": [
+                    "content": [
+                        "pageHeaderViewModel": ["banner": ["imageBannerViewModel": poster]]
+                    ]
+                ]
+            ]
+        ]
+        precondition(PublicFeed.channelBanner(channelPage)?.lastPathComponent == "banner.jpg")
+        precondition(PublicFeed.channelBanner(["header": [:]]) == nil)
+        let metadata = YouTubeData.videoMetadata(
+            [
+                "items": [
+                    ["id": a.key, "contentDetails": ["duration": "PT2M50S"]],
+                    [
+                        "id": b.key, "contentDetails": ["duration": "PT11M59S"],
+                        "statistics": ["viewCount": "82056"], "snippet": ["publishedAt": "2025-05-20T00:00:00Z"],
+                    ],
+                ]
+            ], for: [a, b])
+        precondition(!Preferences().allowsHome(metadata[0]) && Preferences().allowsHome(metadata[1]))
+        precondition(!metadata[1].views.isEmpty && !metadata[1].age.isEmpty)
         let denied = Data(#"{"error":{"details":[{"reason":"SERVICE_DISABLED"}]}}"#.utf8)
         precondition(YouTubeFailure(403, denied).localizedDescription.contains("enable YouTube Data API"))
         let quota = Data(#"{"error":{"errors":[{"reason":"quotaExceeded"}]}}"#.utf8)

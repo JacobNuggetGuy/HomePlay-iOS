@@ -13,6 +13,9 @@ struct PlayerSheet: View {
     @State private var path: [Entry] = []
     @State private var description = false
     @State private var showRoku = false
+    @State private var showSources = false
+    @State private var sourceBeforeSetup = ""
+    @State private var embeddedSelection: UUID?
     @State private var casting = false
     @State private var wide = false
 
@@ -27,15 +30,7 @@ struct PlayerSheet: View {
                         if !mini && !wide {
                             ScrollView {
                                 LazyVStack(alignment: .leading, spacing: 16) {
-                                    if !session.blocked {
-                                        options(current)
-                                        if !session.native {
-                                            DisclosureGroup("HomePlay controls") {
-                                                timeline(current)
-                                                transport(current)
-                                            }
-                                        }
-                                    }
+                                    if !session.blocked { options(current) }
                                     info(current)
                                     if session.ended, let next {
                                         Text("Up next").font(.title2.bold())
@@ -116,6 +111,16 @@ struct PlayerSheet: View {
                 SourceSettings(rokuOnly: true).toolbar { Button("Cancel") { showRoku = false } }
             }
         }
+        .sheet(
+            isPresented: $showSources,
+            onDismiss: {
+                if sourceBeforeSetup != sourceConfiguration { retryDirect() }
+            }
+        ) {
+            NavigationStack {
+                SourceSettings().toolbar { Button("Cancel") { showSources = false } }
+            }
+        }
         .sheet(isPresented: $description) {
             NavigationStack {
                 ScrollView { Text(session.details?.description ?? "").textSelection(.enabled).padding() }
@@ -126,6 +131,23 @@ struct PlayerSheet: View {
         }
     }
     var next: Entry? { store.queue.first ?? session.details?.related.first }
+    private var sourceConfiguration: String {
+        "\(store.prefs.server)|\(store.prefs.roku)|\(store.prefs.rokuStreams == true)"
+    }
+    private func configureSources() {
+        sourceBeforeSetup = sourceConfiguration
+        showSources = true
+    }
+    private func retryDirect() {
+        store.start = session.position
+        embeddedSelection = nil
+        revision = UUID()
+    }
+    private func playEmbedded() {
+        store.start = session.position
+        embeddedSelection = store.selection
+        revision = UUID()
+    }
     func header(_ entry: Entry, overVideo: Bool = false) -> some View {
         HStack(spacing: 8) {
             Button {
@@ -137,7 +159,7 @@ struct PlayerSheet: View {
             Text(session.ended ? "Playback finished" : entry.author.isEmpty ? "HomePlay" : entry.author)
                 .font(.subheadline.weight(.medium)).lineLimit(1)
             Spacer()
-            if mini {
+            if mini && session.native {
                 Button {
                     session.toggle()
                 } label: {
@@ -248,23 +270,22 @@ struct PlayerSheet: View {
         if let error = session.error {
             Text(error).font(.callout).foregroundStyle(.secondary)
             HStack {
-                Button("Retry") {
-                    store.start = session.position
-                    revision = UUID()
+                Button("Retry") { retryDirect() }
+                if (session.native && store.prefs.nativeOnly != true) || session.blocked {
+                    Button("Use YouTube player") { playEmbedded() }
                 }
-                if session.native && store.prefs.nativeOnly != true {
-                    Button("Use embed") {
-                        wide = false
-                        session.stop()
-                        session.stream = nil
-                        session.error = nil
-                    }
-                }
-                Link("YouTube", destination: item.link)
+                Link("Open in YouTube", destination: item.link)
             }.buttonStyle(.bordered)
         }
         if session.native, let status = session.sponsorStatus { Label(status, systemImage: "shield").font(.caption) }
         if let notice = session.notice { Text(notice).font(.footnote).foregroundStyle(store.accent) }
+        if !session.native {
+            if !session.blocked {
+                Label("YouTube player", systemImage: "play.rectangle")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Button("Set up direct playback") { configureSources() }.font(.footnote)
+        }
         if session.native || session.blocked {
             Text(item.title).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
         } else {
@@ -376,14 +397,9 @@ struct PlayerSheet: View {
         @Bindable var model = store
         let chapters = session.chapters
         return HStack {
-            Button {
-                session.toggleMute()
-            } label: {
-                Image(systemName: session.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-            }.accessibilityLabel(session.muted ? "Unmute" : "Mute")
             Toggle("Autoplay", isOn: $model.profile.preferences.autoplay).fixedSize()
             Spacer()
-            if !chapters.isEmpty && !item.live {
+            if session.native && !chapters.isEmpty && !item.live {
                 Menu("Chapters") {
                     ForEach(chapters, id: \.time) { chapter in
                         Button(clock(Double(chapter.time)) + "  " + chapter.title) {
@@ -392,11 +408,11 @@ struct PlayerSheet: View {
                     }
                 }
             }
-            if !session.native { playbackMenu(item) }
         }.font(.subheadline)
     }
     func playbackMenu(_ item: Entry) -> some View {
         Menu {
+            Button(session.muted ? "Unmute" : "Mute") { session.toggleMute() }
             if !item.live {
                 Button("Start over") {
                     session.seek(0)
@@ -415,9 +431,6 @@ struct PlayerSheet: View {
                         Button(track.displayName) { session.captionOptions(group, track) }
                     }
                 }
-            } else if !session.native {
-                Button("Enable captions") { session.command("loadModule('captions')") }
-                Button("Disable captions") { session.command("unloadModule('captions')") }
             }
             if let streams = session.details?.streams, !streams.isEmpty {
                 Menu("Quality") {
@@ -448,39 +461,44 @@ struct PlayerSheet: View {
         session = current
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         let api = store.catalog
-        let useRoku =
-            store.prefs.rokuStreams == true && !store.prefs.roku.isEmpty
-            && Bundle.main.object(forInfoDictionaryKey: "NSLocalNetworkUsageDescription") != nil
+        let forceEmbed = embeddedSelection == store.selection
+        let requiresDirect = store.prefs.nativeOnly == true && !forceEmbed
+        let hasRokuAddress = store.prefs.rokuStreams == true && !store.prefs.roku.isEmpty
+        let canUseLocalNetwork = Bundle.main.object(forInfoDictionaryKey: "NSLocalNetworkUsageDescription") != nil
+        let useRoku = !forceEmbed && hasRokuAddress && canUseLocalNetwork
         let address = store.prefs.roku
-        if api.server.isEmpty && !useRoku { current.details = Details(video: entry) }
-        async let tv: [Stream]? = useRoku ? try? await api.rokuStreams(for: entry, address: address) : nil
-        do {
-            var details = try await api.details(entry)
-            if let tv = await tv, !tv.isEmpty {
-                details.streams = tv + details.streams
-            } else if useRoku {
-                current.notice = "No compatible Roku stream. Check that HomePlay is open on the TV."
-            }
-            guard !Task.isCancelled else { return }
-            current.video = details.video
-            current.details = details
-            current.chapters = details.chapters
-            if let first = details.streams.first { current.open(first) }
+        if api.server.isEmpty && !useRoku && !requiresDirect { current.details = Details(video: entry) }
 
-        } catch {
-            guard !Task.isCancelled else { return }
-            let streams = await tv ?? []
-            guard !Task.isCancelled else { return }
-            current.details = Details(video: entry, streams: streams)
-            if let first = streams.first { current.open(first) }
-            current.notice = "Video details unavailable. \(error.localizedDescription)"
+        async let roku = directRokuStreams(using: api, address: useRoku ? address : nil, video: entry)
+        let metadata = try? await api.details(entry)
+        let fromRoku = await roku
+        guard !Task.isCancelled else { return }
+        var details = metadata ?? Details(video: entry)
+        var seen = Set<URL>()
+        details.streams = forceEmbed ? [] : (fromRoku + details.streams).filter { seen.insert($0.url).inserted }
+        current.video = details.video
+        current.chapters = details.chapters
+        if let stream = details.streams.first {
+            current.open(stream)
+        } else {
+            if requiresDirect {
+                current.blocked = true
+                current.error =
+                    "This video has no compatible direct stream. You can retry or use the YouTube player for this video."
+            }
+            if !forceEmbed {
+                if useRoku {
+                    current.notice =
+                        "No compatible Roku stream. Check that HomePlay is open on the Roku and both devices are on the same Wi-Fi."
+                } else if hasRokuAddress && !canUseLocalNetwork {
+                    current.notice = "This build lacks the local network permission needed for Roku streams."
+                } else if !api.server.isEmpty {
+                    current.notice = "Your video source didn’t provide a compatible direct stream."
+                }
+            }
         }
-        if (!api.server.isEmpty || useRoku) && !current.native && store.prefs.nativeOnly == true {
-            wide = false
-            current.blocked = true
-            current.error = "No playable direct stream. Try a different server or allow embedded playback."
-            return
-        }
+        current.details = details
+        if current.blocked { return }
         var ticks = 0
         while !Task.isCancelled {
             do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
@@ -491,4 +509,9 @@ struct PlayerSheet: View {
             }
         }
     }
+    private func directRokuStreams(using catalog: Catalog, address: String?, video: Entry) async -> [Stream] {
+        guard let address else { return [] }
+        return (try? await catalog.rokuStreams(for: video, address: address)) ?? []
+    }
+
 }

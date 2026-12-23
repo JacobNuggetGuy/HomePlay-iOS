@@ -20,6 +20,17 @@ struct Entry: Codable, Identifiable, Hashable {
     var upcomingLive: Bool?
     var id: String { kind.rawValue + ":" + key }
 
+    var durationSeconds: Int? {
+        let fields = duration.split(separator: ":", omittingEmptySubsequences: false)
+        let numbers = fields.compactMap { Int($0) }
+        guard (2...3).contains(fields.count), fields.count == numbers.count,
+            numbers.allSatisfy({ (0...100_000).contains($0) }),
+            numbers.dropFirst().allSatisfy({ $0 < 60 })
+        else { return nil }
+        let total = numbers.reduce(0) { $0 * 60 + $1 }
+        return total > 0 ? total : nil
+    }
+
     var creator: Entry? {
         guard Self.valid(channel) else { return nil }
         return Entry(kind: .channel, key: channel, title: author, image: avatar, avatar: avatar)
@@ -112,6 +123,7 @@ struct Page {
     var items: [Entry] = []
     var next: String?
     var summary = ""
+    var banner: URL?
 }
 struct Stream: Hashable {
     let label: String
@@ -240,8 +252,13 @@ struct Preferences: Codable {
     var hideHomeLive: Bool?
 
     func allowsHome(_ item: Entry) -> Bool {
-        !(hideHomeShorts != false && item.shortForm == true)
-            && !(hideHomeLive == true && (item.live || item.upcomingLive == true))
+        guard item.kind == .video else { return true }
+        if item.live || item.upcomingLive == true { return hideHomeLive != true }
+        guard hideHomeShorts != false else { return true }
+        if let short = item.shortForm { return !short }
+        // Some feeds return Shorts as ordinary uploads. Unknown duration or a
+        // duration within the Shorts limit is insufficient for inclusion.
+        return (item.durationSeconds ?? 0) > 180
     }
 }
 struct Bar: Codable {
