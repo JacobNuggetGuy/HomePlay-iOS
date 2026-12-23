@@ -464,6 +464,15 @@ struct Catalog {
             raw, base: Server.url(server), fallback: item,
             source: proxyMedia ? .invidiousProxy : .invidiousDirect)
     }
+    func invidiousEmbedURL(for item: Entry, start: Double) -> URL? {
+        guard item.kind == .video, item.key.count == 11, Entry.valid(item.key), let base = try? Server.url(server)
+        else { return nil }
+        let seconds = start.isFinite && start >= 0 && start < 1_000_000_000 ? Int(start) : 0
+        return base.appendingPathComponent("embed").appendingPathComponent(item.key).appending(queryItems: [
+            URLQueryItem(name: "autoplay", value: "1"),
+            URLQueryItem(name: "start", value: String(seconds)),
+        ])
+    }
     func invidiousWatchURL(for item: Entry) -> URL? {
         guard item.kind == .video, Entry.valid(item.key), let base = try? Server.url(server) else { return nil }
         return base.appendingPathComponent("watch").appending(queryItems: [URLQueryItem(name: "v", value: item.key)])

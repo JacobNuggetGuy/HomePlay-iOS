@@ -17,6 +17,7 @@ struct PlayerSheet: View {
     @State private var showSources = false
     @State private var sourceBeforeSetup = ""
     @State private var embeddedSelection: UUID?
+    @State private var preferInvidiousPlayer = false
     @State private var casting = false
     @State private var wide = false
 
@@ -154,8 +155,9 @@ struct PlayerSheet: View {
         embeddedSelection = nil
         revision = UUID()
     }
-    private func playEmbedded() {
+    private func playEmbedded(invidious: Bool = false) {
         store.start = session.position
+        preferInvidiousPlayer = invidious
         embeddedSelection = store.selection
         revision = UUID()
     }
@@ -267,6 +269,8 @@ struct PlayerSheet: View {
                     }
                 } else if session.blocked {
                     Art(url: item.artwork)
+                } else if let url = session.invidiousPlayerURL {
+                    InvidiousVideo(url: url, playback: session).id(session.generation)
                 } else if session.details != nil {
                     EmbeddedVideo(key: item.key, playback: session).id(session.generation)
                 } else {
@@ -285,7 +289,7 @@ struct PlayerSheet: View {
             Text(error).font(.callout).foregroundStyle(.secondary)
             HStack {
                 Button("Retry") { retryDirect() }
-                if session.native || session.blocked {
+                if session.native || session.blocked || session.invidiousPlayerURL != nil {
                     Button("Use YouTube player") { playEmbedded() }
                 }
                 Link("Open in YouTube", destination: item.link)
@@ -298,15 +302,21 @@ struct PlayerSheet: View {
                 Label("Playback details", systemImage: "info.circle")
             }.buttonStyle(.bordered)
             if let url = store.catalog.invidiousWatchURL(for: item) {
-                Link("Open in Invidious", destination: url).font(.footnote)
+                if session.invidiousPlayerURL == nil {
+                    Button("Use Invidious player") { playEmbedded(invidious: true) }.buttonStyle(.bordered)
+                }
+                Link("Open Invidious in browser", destination: url).font(.footnote)
             }
         }
         if session.native, let status = session.sponsorStatus { Label(status, systemImage: "shield").font(.caption) }
         if let notice = session.notice { Text(notice).font(.footnote).foregroundStyle(store.accent) }
         if !session.native {
             if !session.blocked {
-                Label("YouTube player", systemImage: "play.rectangle")
-                    .font(.footnote).foregroundStyle(.secondary)
+                Label(
+                    session.invidiousPlayerURL == nil ? "YouTube player" : "Invidious player",
+                    systemImage: "play.rectangle"
+                )
+                .font(.footnote).foregroundStyle(.secondary)
             }
             Button("Set up direct playback") { configureSources() }.font(.footnote)
         }
@@ -488,6 +498,12 @@ struct PlayerSheet: View {
         let api = store.catalog
         let forceEmbed = embeddedSelection == store.selection
         let requiresDirect = store.prefs.nativeOnly == true && !forceEmbed
+        if forceEmbed && preferInvidiousPlayer,
+            let url = api.invidiousEmbedURL(for: entry, start: current.position)
+        {
+            current.switchToWebPlayer(invidiousURL: url)
+            current.recordDiagnostic("Invidious player — Selected for this video.")
+        }
         let hasRokuAddress = store.prefs.rokuStreams == true && !store.prefs.roku.isEmpty
         let canUseLocalNetwork = Bundle.main.object(forInfoDictionaryKey: "NSLocalNetworkUsageDescription") != nil
         let useRoku = !forceEmbed && hasRokuAddress && canUseLocalNetwork
@@ -547,6 +563,11 @@ struct PlayerSheet: View {
         }
         current.details = details
         if current.blocked { return }
+        if !forceEmbed && details.streams.isEmpty, let url = api.invidiousEmbedURL(for: entry, start: current.position)
+        {
+            current.switchToWebPlayer(invidiousURL: url)
+            current.recordDiagnostic("Invidious player — No compatible direct stream.")
+        }
 
         var ticks = 0
         var attemptLimit = canRequestDirectLinks ? 2 : 3
@@ -595,10 +616,12 @@ struct PlayerSheet: View {
                     guard current.streamAttempt == attempt else { continue }
                     current.buffering = false
                 }
-                if !requiresDirect && !api.server.isEmpty && current.canFallBackAtStartup {
-                    current.recordDiagnostic("YouTube embed — Used after direct playback failed.")
-                    current.switchToYouTubePlayer()
-                    current.notice = message + " Switched to the YouTube player."
+                if !requiresDirect && current.canFallBackAtStartup,
+                    let url = api.invidiousEmbedURL(for: entry, start: current.position)
+                {
+                    current.recordDiagnostic("Invidious player — Used after direct playback failed.")
+                    current.switchToWebPlayer(invidiousURL: url)
+                    current.notice = message + " Switched to the Invidious player."
                     wide = false
                     mini = false
                     ticks = 0
@@ -608,8 +631,9 @@ struct PlayerSheet: View {
             }
             ticks += 1
             if ticks == 32 && !current.native && !current.ready && current.error == nil {
-                current.recordDiagnostic("YouTube embed — Startup timed out.")
-                current.error = "The YouTube player hasn’t connected. Check your network and retry."
+                let name = current.invidiousPlayerURL == nil ? "YouTube" : "Invidious"
+                current.recordDiagnostic("\(name) player — Startup timed out.")
+                current.error = "The \(name) player hasn’t started. Try Play or choose another source."
             }
         }
     }

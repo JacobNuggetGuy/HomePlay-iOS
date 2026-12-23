@@ -6,6 +6,7 @@ import WebKit
 final class Playback {
     let av = AVPlayer()
     weak var web: WKWebView?
+    private(set) var invidiousPlayerURL: URL?
     var stream: Stream?
     private var attemptedStreams = Set<URL>()
     private var startupDeadline: ContinuousClock.Instant?
@@ -49,9 +50,10 @@ final class Playback {
     var native: Bool { stream != nil }
     var canFallBackAtStartup: Bool { wantsPlayback && !started }
 
-    func switchToYouTubePlayer() {
+    func switchToWebPlayer(invidiousURL: URL? = nil) {
         stop()
         stream = nil
+        invidiousPlayerURL = invidiousURL
         ready = false
         playing = false
         buffering = true
@@ -61,7 +63,14 @@ final class Playback {
     func setSpeed(_ value: Double) {
         speed = value
         av.defaultRate = Float(value)
-        if native && playing { av.rate = Float(value) } else { command("setPlaybackRate(\(value))") }
+        if native && playing {
+            av.rate = Float(value)
+        } else if invidiousPlayerURL != nil {
+            web?.evaluateJavaScript(
+                "document.querySelector('video') && (document.querySelector('video').playbackRate = \(value))")
+        } else {
+            command("setPlaybackRate(\(value))")
+        }
     }
     func command(_ call: String) {
         web?.evaluateJavaScript("if(window.player && player.getPlayerState){player.\(call);}", completionHandler: nil)
@@ -80,6 +89,8 @@ final class Playback {
             startupDeadline = nil
             buffering = false
             av.pause()
+        } else if invidiousPlayerURL != nil {
+            web?.evaluateJavaScript("document.querySelector('video')?.pause()")
         } else {
             command("pauseVideo()")
         }
@@ -211,6 +222,65 @@ struct NativeVideo: UIViewControllerRepresentable {
     }
 }
 
+struct InvidiousVideo: UIViewRepresentable {
+    let url: URL
+    let playback: Playback
+
+    func makeCoordinator() -> EmbeddedVideo.Bridge { EmbeddedVideo.Bridge(playback, invidiousURL: url) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        let world = WKContentWorld.defaultClient
+        let controller = config.userContentController
+        controller.add(context.coordinator, contentWorld: world, name: "watch")
+        // Observe ordinary HTML media events. The instance handles its own
+        // media requests, backend selection and playback controls.
+        controller.addUserScript(
+            WKUserScript(
+                source: """
+                    (() => {
+                      let last = 0;
+                      const send = (event) => {
+                        const video = event.target;
+                        if (!(video instanceof HTMLVideoElement)) return;
+                        if (event.type === 'timeupdate') {
+                          if (performance.now() - last < 750) return;
+                          last = performance.now();
+                        }
+                        window.webkit.messageHandlers.watch.postMessage({
+                          ready: video.readyState > 0 || event.type === 'playing',
+                          state: video.ended ? 0 : video.paused ? 2 : (event.type === 'waiting' || video.readyState < 3) ? 3 : 1,
+                          time: Number.isFinite(video.currentTime) ? video.currentTime : 0,
+                          duration: Number.isFinite(video.duration) ? video.duration : 0
+                        });
+                      };
+                      for (const name of ['loadedmetadata', 'playing', 'pause', 'ended', 'waiting', 'timeupdate']) {
+                        document.addEventListener(name, send, true);
+                      }
+                    })();
+                    """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = context.coordinator
+        view.scrollView.isScrollEnabled = false
+        playback.web = view
+        view.load(URLRequest(url: url))
+        return view
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: EmbeddedVideo.Bridge) {
+        uiView.configuration.userContentController.removeScriptMessageHandler(
+            forName: "watch", contentWorld: .defaultClient)
+        uiView.navigationDelegate = nil
+        uiView.stopLoading()
+        uiView.loadHTMLString("", baseURL: nil)
+    }
+}
+
 struct EmbeddedVideo: UIViewRepresentable {
     let key: String
     let playback: Playback
@@ -263,20 +333,31 @@ struct EmbeddedVideo: UIViewRepresentable {
     }
     @MainActor final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         weak var session: Playback?
-        init(_ session: Playback) { self.session = session }
+        let invidiousURL: URL?
+        init(_ session: Playback, invidiousURL: URL? = nil) {
+            self.session = session
+            self.invidiousURL = invidiousURL
+        }
+
+        func matchesInstance(_ url: URL?) -> Bool {
+            guard let origin = invidiousURL, let url else { return false }
+            return url.scheme == "https" && url.host?.lowercased() == origin.host?.lowercased()
+                && (url.port ?? 443) == (origin.port ?? 443) && url.user == nil && url.password == nil
+        }
         func userContentController(
             _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
         ) {
             guard let s = session, !s.native, s.web === message.webView, message.frameInfo.isMainFrame,
                 let payload = message.body as? JSON
             else { return }
-            if payload["ready"] != nil {
+            if invidiousURL != nil && !matchesInstance(message.frameInfo.request.url) { return }
+            if payload["ready"] as? Bool == true && !s.ready {
                 s.ready = true
                 s.error = nil
                 s.setSpeed(s.speed)
-                if s.muted { s.command("mute()") }
+                if s.muted && invidiousURL == nil { s.command("mute()") }
             }
-            if let code = payload["error"] as? Int {
+            if invidiousURL == nil, let code = payload["error"] as? Int {
                 s.recordDiagnostic("YouTube embed — Player error \(code).")
                 s.error = "YouTube couldn’t embed this video (\(code)). Open it in YouTube instead."
             }
@@ -293,10 +374,32 @@ struct EmbeddedVideo: UIViewRepresentable {
             }
         }
         func webView(
+            _ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+            decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+        ) {
+            if invidiousURL != nil, response.isForMainFrame,
+                let http = response.response as? HTTPURLResponse, http.statusCode >= 400,
+                let s = session, s.web === webView
+            {
+                s.buffering = false
+                s.recordDiagnostic("Invidious player — HTTP \(http.statusCode).")
+                s.error = "The Invidious player returned HTTP \(http.statusCode)."
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(.allow)
+        }
+        func webView(
             _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
-            if action.targetFrame?.isMainFrame == true && action.navigationType == .linkActivated {
+            if invidiousURL != nil && (action.targetFrame == nil || action.targetFrame?.isMainFrame == true)
+                && !matchesInstance(action.request.url)
+            {
+                decisionHandler(.cancel)
+            } else if invidiousURL == nil && action.targetFrame?.isMainFrame == true
+                && action.navigationType == .linkActivated
+            {
                 decisionHandler(.cancel)
             } else {
                 decisionHandler(.allow)

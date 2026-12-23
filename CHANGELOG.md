@@ -1,5 +1,9 @@
 # HomePlay for iPhone
 
+## 1.3.5 · Build 11
+
+- Use the selected Invidious instance’s web player when direct startup fails and fallback is allowed. Keep the YouTube player and browser link available as separate choices.
+
 ## 1.3.4 · Build 10
 
 - Verify what the Invidious HLS endpoint returns after playback fails. Reports distinguish HTTP errors, non-playlist responses and valid manifests.

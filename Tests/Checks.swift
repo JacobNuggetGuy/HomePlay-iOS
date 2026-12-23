@@ -258,6 +258,9 @@ private final class MediaFixture: URLProtocol {
         precondition(proxied.streams[1].url == direct.streams[1].url)
         precondition(
             catalog.invidiousWatchURL(for: a)?.absoluteString == "https://invidious.example.test/watch?v=a1234567890")
+        let embed = catalog.invidiousEmbedURL(for: a, start: 29)!
+        precondition(embed.absoluteString == "https://invidious.example.test/embed/a1234567890?autoplay=1&start=29")
+        precondition(catalog.invidiousEmbedURL(for: Entry(key: "bad/../id00", title: ""), start: 0) == nil)
         var game = Hop()
         game.jump()
         for _ in 0..<36 { game.tick() }
