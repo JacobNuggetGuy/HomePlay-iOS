@@ -285,7 +285,7 @@ struct PlayerSheet: View {
             Text(error).font(.callout).foregroundStyle(.secondary)
             HStack {
                 Button("Retry") { retryDirect() }
-                if (session.native && store.prefs.nativeOnly != true) || session.blocked {
+                if session.native || session.blocked {
                     Button("Use YouTube player") { playEmbedded() }
                 }
                 Link("Open in YouTube", destination: item.link)
@@ -297,6 +297,9 @@ struct PlayerSheet: View {
             } label: {
                 Label("Playback details", systemImage: "info.circle")
             }.buttonStyle(.bordered)
+            if let url = store.catalog.invidiousWatchURL(for: item) {
+                Link("Open in Invidious", destination: url).font(.footnote)
+            }
         }
         if session.native, let status = session.sponsorStatus { Label(status, systemImage: "shield").font(.caption) }
         if let notice = session.notice { Text(notice).font(.footnote).foregroundStyle(store.accent) }
@@ -576,7 +579,32 @@ struct PlayerSheet: View {
                     }
                     current.buffering = false
                 }
-                current.error = failure
+                var message = failure
+                if let stream = current.stream, stream.source == .invidiousPlaylist, !current.started {
+                    let attempt = current.streamAttempt
+                    current.buffering = true
+                    current.notice = "Checking the Invidious playlist…"
+                    if let check = await checkPlaylist(stream, playback: current) {
+                        switch check {
+                        case .http, .unexpectedContent: message = check.summary
+                        case .playlist: break
+                        }
+                    }
+                    guard !Task.isCancelled else { return }
+                    current.notice = nil
+                    guard current.streamAttempt == attempt else { continue }
+                    current.buffering = false
+                }
+                if !requiresDirect && !api.server.isEmpty && current.canFallBackAtStartup {
+                    current.recordDiagnostic("YouTube embed — Used after direct playback failed.")
+                    current.switchToYouTubePlayer()
+                    current.notice = message + " Switched to the YouTube player."
+                    wide = false
+                    mini = false
+                    ticks = 0
+                    continue
+                }
+                current.error = message
             }
             ticks += 1
             if ticks == 32 && !current.native && !current.ready && current.error == nil {
@@ -585,6 +613,34 @@ struct PlayerSheet: View {
             }
         }
     }
+    private func checkPlaylist(_ stream: Stream, playback: Playback) async -> PlaylistResponse? {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForResource = 5
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        let probe = URLSession(configuration: configuration)
+        defer { probe.invalidateAndCancel() }
+        do {
+            let request = URLRequest(url: stream.url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+            let (bytes, response) = try await probe.bytes(for: request)
+            guard let http = response as? HTTPURLResponse else { return nil }
+            var prefix = Data()
+            if (200...299).contains(http.statusCode) {
+                for try await byte in bytes {
+                    prefix.append(byte)
+                    if prefix.count >= 64 { break }
+                }
+            }
+            try Task.checkCancellation()
+            let check = PlaylistResponse(status: http.statusCode, prefix: prefix)
+            playback.recordDiagnostic(check.summary)
+            return check
+        } catch {
+            recordLookupFailure(error, for: playback, stage: "HLS playlist check")
+            return nil
+        }
+    }
+
     private func recordLookupFailure(_ error: Error, for playback: Playback, stage: String) {
         guard !Task.isCancelled else { return }
         let details =
@@ -599,7 +655,8 @@ struct PlayerSheet: View {
             try Task.checkCancellation()
             playback.recordDiagnostic("Invidious direct lookup — \(links.count) compatible links.")
             return links.map { link in
-                Stream(label: link.label + " · Direct", url: link.url, format: link.format, source: link.source)
+                let label = link.source == .invidiousPlaylist ? link.label : link.label + " · Direct"
+                return Stream(label: label, url: link.url, format: link.format, source: link.source)
             }
         } catch {
             recordLookupFailure(error, for: playback, stage: "Invidious direct lookup")

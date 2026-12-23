@@ -1,5 +1,10 @@
 # HomePlay for iPhone
 
+## 1.3.4 · Build 10
+
+- Verify what the Invidious HLS endpoint returns after playback fails. Reports distinguish HTTP errors, non-playlist responses and valid manifests.
+- Correct stream labels and recover with the embedded YouTube player when direct startup fails and fallback is allowed. Preserve the playback report.
+
 ## 1.3.3 · Build 9
 
 - Add **Playback details** with a copyable report of source lookups, failed media attempts and available iOS error codes. Reports omit credentials and signed stream URLs.

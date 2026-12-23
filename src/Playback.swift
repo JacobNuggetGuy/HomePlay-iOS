@@ -47,6 +47,16 @@ final class Playback {
     }
     var subtitleGroup: AVMediaSelectionGroup?
     var native: Bool { stream != nil }
+    var canFallBackAtStartup: Bool { wantsPlayback && !started }
+
+    func switchToYouTubePlayer() {
+        stop()
+        stream = nil
+        ready = false
+        playing = false
+        buffering = true
+        error = nil
+    }
 
     func setSpeed(_ value: Double) {
         speed = value

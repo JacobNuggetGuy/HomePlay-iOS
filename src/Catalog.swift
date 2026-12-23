@@ -103,8 +103,11 @@ enum Decode {
     }
     static func details(_ json: JSON, base: URL, fallback: Entry, source: Stream.Source = .unspecified) -> Details {
         var streams: [Stream] = []
+        let hlsSource: Stream.Source =
+            source == .invidiousProxy || source == .invidiousDirect
+            ? .invidiousPlaylist : source
         let hls = secureURL(json.str("hlsUrl"), base: base).map {
-            Stream(label: "Auto (HLS)", url: $0, format: "HLS", source: source)
+            Stream(label: "Auto (HLS)", url: $0, format: "HLS", source: hlsSource)
         }
         let live = json["liveNow"] as? Bool ?? fallback.live
         if live, let hls { streams.append(hls) }
@@ -290,12 +293,13 @@ struct HTTPFailure: LocalizedError {
 }
 struct Catalog {
     let server: String
+    var session: URLSession = .shared
     private func send(_ request: URLRequest, timeout: TimeInterval = 15) async throws -> Data {
         var req = request
         req.timeoutInterval = timeout
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.httpShouldHandleCookies = false
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await session.data(for: req)
         try Task.checkCancellation()
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(code) else { throw HTTPFailure(code: code) }
@@ -456,7 +460,13 @@ struct Catalog {
                 "videos/" + item.key, ["local": proxyMedia ? "true" : "false"], timeout: proxyMedia ? 15 : 8
             ) as? JSON, raw.str("videoId") == item.key
         else { throw Problem.format }
-        return try Decode.details(raw, base: Server.url(server), fallback: item)
+        return try Decode.details(
+            raw, base: Server.url(server), fallback: item,
+            source: proxyMedia ? .invidiousProxy : .invidiousDirect)
+    }
+    func invidiousWatchURL(for item: Entry) -> URL? {
+        guard item.kind == .video, Entry.valid(item.key), let base = try? Server.url(server) else { return nil }
+        return base.appendingPathComponent("watch").appending(queryItems: [URLQueryItem(name: "v", value: item.key)])
     }
     func rokuStreams(for item: Entry, address: String) async throws -> [Stream] {
         guard Entry.valid(item.key) else { throw Problem.format }

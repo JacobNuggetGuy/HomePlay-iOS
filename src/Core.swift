@@ -130,6 +130,7 @@ struct Stream: Hashable {
         case unspecified = "Direct playback"
         case invidiousProxy = "Invidious proxy"
         case invidiousDirect = "Invidious direct link"
+        case invidiousPlaylist = "Invidious HLS playlist"
         case roku = "Roku"
     }
 
@@ -160,6 +161,30 @@ enum PlaybackReport {
         return result
     }
 }
+enum PlaylistResponse: Equatable {
+    case http(Int)
+    case playlist
+    case unexpectedContent
+
+    init(status: Int, prefix: Data) {
+        if !(200...299).contains(status) {
+            self = .http(status)
+        } else {
+            let text = String(decoding: prefix, as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}")))
+            self = text.split(whereSeparator: \.isNewline).first == "#EXTM3U" ? .playlist : .unexpectedContent
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .http(let status): return "The HLS playlist request returned HTTP \(status)."
+        case .playlist: return "The server returned an HLS playlist. A nested playlist or media segment may still fail."
+        case .unexpectedContent: return "The server responded without an HLS playlist."
+        }
+    }
+}
+
 struct Details {
     var video: Entry
     var description = ""

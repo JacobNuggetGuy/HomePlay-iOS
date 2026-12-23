@@ -1,7 +1,43 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
+private final class MediaFixture: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        guard let url = request.url, let client,
+            let parameters = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+            let mode = parameters.first(where: { $0.name == "local" })?.value
+        else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        precondition(url.host == "invidious.example.test" && url.path == "/api/v1/videos/a1234567890")
+        precondition(request.value(forHTTPHeaderField: "Authorization") == nil)
+        precondition(mode == "true" || mode == "false")
+        let video: JSON = [
+            "videoId": "a1234567890", "title": "Fixture",
+            "hlsUrl": "/api/manifest/hls_playlist/sample",
+            "formatStreams": [
+                [
+                    "type": "video/mp4",
+                    "url": mode == "true" ? "/videoplayback" : "https://media.example.test/video.mp4",
+                ]
+            ],
+        ]
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: video))
+        client.urlProtocolDidFinishLoading(self)
+    }
+}
+
 @main struct Checks {
-    static func main() throws {
+    static func main() async throws {
         let a = Entry(key: "a1234567890", title: "Aurora")
         let b = Entry(key: "b1234567890", title: "Tides")
         var profile = Profile(name: "Test")
@@ -207,6 +243,21 @@ import Foundation
         let channels = (0..<12).map { Entry(kind: .channel, key: "UC\($0)", title: "Channel \($0)") }
         let rotated = Discovery.sample(channels, startingAt: 8)
         precondition(rotated.count == 8 && rotated.first == channels[8] && rotated.last == channels[3])
+        precondition(PlaylistResponse(status: 403, prefix: Data()) == .http(403))
+        precondition(PlaylistResponse(status: 200, prefix: Data("<html>denied</html>".utf8)) == .unexpectedContent)
+        precondition(PlaylistResponse(status: 200, prefix: Data("\u{FEFF}#EXTM3U\n#EXT-X-VERSION:3".utf8)) == .playlist)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MediaFixture.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let catalog = Catalog(server: "https://invidious.example.test", session: session)
+        let proxied = try await catalog.details(a)
+        let direct = try await catalog.details(a, proxyMedia: false)
+        precondition(proxied.streams.map(\.source) == [.invidiousProxy, .invidiousPlaylist])
+        precondition(direct.streams.map(\.source) == [.invidiousDirect, .invidiousPlaylist])
+        precondition(proxied.streams[1].url == direct.streams[1].url)
+        precondition(
+            catalog.invidiousWatchURL(for: a)?.absoluteString == "https://invidious.example.test/watch?v=a1234567890")
         var game = Hop()
         game.jump()
         for _ in 0..<36 { game.tick() }
