@@ -103,13 +103,16 @@ enum Decode {
     }
     static func details(_ json: JSON, base: URL, fallback: Entry) -> Details {
         var streams: [Stream] = []
-        if let url = secureURL(json.str("hlsUrl"), base: base) { streams.append(Stream(label: "Auto", url: url)) }
+        let hls = secureURL(json.str("hlsUrl"), base: base).map { Stream(label: "Auto (HLS)", url: $0) }
+        let live = json["liveNow"] as? Bool ?? fallback.live
+        if live, let hls { streams.append(hls) }
         // Only muxed video and audio are usable here. Adaptive video-only tracks would play silently.
         for row in json.rows("formatStreams") where row.str("type").contains("video/mp4") {
             guard let url = secureURL(row.str("url"), base: base) else { continue }
             let label = firstText(row.str("qualityLabel"), row.str("resolution"), row.str("quality"), "MP4")
-            if !streams.contains(where: { $0.label == label }) { streams.append(Stream(label: label, url: url)) }
+            if !streams.contains(where: { $0.url == url }) { streams.append(Stream(label: label, url: url)) }
         }
+        if !live, let hls, !streams.contains(where: { $0.url == hls.url }) { streams.append(hls) }
         var item = entry(json).flatMap { $0.id == fallback.id ? $0 : nil } ?? fallback
         if fallback.live && json["liveNow"] == nil { item.live = true }
         if fallback.shortForm == true { item.shortForm = true }
@@ -441,10 +444,14 @@ struct Catalog {
         guard let channel = try? await api("channels/" + key, timeout: 5) as? JSON else { return nil }
         return (channel.art("authorBanners"), channel.str("description"))
     }
-    func details(_ item: Entry) async throws -> Details {
+    func details(_ item: Entry, proxyMedia: Bool = true) async throws -> Details {
         guard Entry.valid(item.key) else { throw Problem.format }
         if server.isEmpty { return try await PublicFeed.details(web("next", ["videoId": item.key]), item) }
-        guard let raw = try await api("videos/" + item.key, ["local": "true"]) as? JSON else { throw Problem.format }
+        guard
+            let raw = try await api(
+                "videos/" + item.key, ["local": proxyMedia ? "true" : "false"], timeout: proxyMedia ? 15 : 8
+            ) as? JSON, raw.str("videoId") == item.key
+        else { throw Problem.format }
         return try Decode.details(raw, base: Server.url(server), fallback: item)
     }
     func rokuStreams(for item: Entry, address: String) async throws -> [Stream] {

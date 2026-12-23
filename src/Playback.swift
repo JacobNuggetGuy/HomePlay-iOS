@@ -8,6 +8,10 @@ final class Playback {
     weak var web: WKWebView?
     var stream: Stream?
     private var attemptedStreams = Set<URL>()
+    private var startupDeadline: ContinuousClock.Instant?
+    private var failureReported = false
+    private(set) var streamAttempt = UUID()
+    private var wantsPlayback = false
     var position = 0.0
     var duration = 0.0
     var playing = false
@@ -53,13 +57,26 @@ final class Playback {
             resume()
             return
         }
-        if playing { pause() } else { resume() }
+        if native ? wantsPlayback : playing { pause() } else { resume() }
     }
     func pause() {
-        if native { av.pause() } else { command("pauseVideo()") }
+        if native {
+            wantsPlayback = false
+            startupDeadline = nil
+            buffering = false
+            av.pause()
+        } else {
+            command("pauseVideo()")
+        }
     }
     func resume() {
-        if native { av.playImmediately(atRate: Float(speed)) } else { command("playVideo()") }
+        if native {
+            wantsPlayback = true
+            if !ready || !started { startupDeadline = ContinuousClock.now.advanced(by: .seconds(10)) }
+            av.playImmediately(atRate: Float(speed))
+        } else {
+            command("playVideo()")
+        }
     }
     func seek(_ value: Double) {
         guard value.isFinite else { return }
@@ -71,12 +88,15 @@ final class Playback {
             command("seekTo(\(position), true)")
         }
     }
-    func open(_ source: Stream) {
-        let keepPlaying = playing || !started
+    func open(_ source: Stream, autoplay: Bool? = nil) {
+        let keepPlaying = autoplay ?? (wantsPlayback || stream == nil)
         pause()
         stream = source
         attemptedStreams.insert(source.url)
+        streamAttempt = UUID()
+        failureReported = false
         ready = false
+        buffering = keepPlaying
         error = nil
         ended = false
         let item = AVPlayerItem(url: source.url)
@@ -88,7 +108,11 @@ final class Playback {
         }
         av.defaultRate = Float(speed)
         if position > 0 { seek(position) }
-        if keepPlaying { av.play() }
+        if keepPlaying { resume() }
+    }
+    func nextStream(from candidates: [Stream], limit: Int) -> Stream? {
+        guard wantsPlayback, !started, attemptedStreams.count < limit else { return nil }
+        return candidates.first { !attemptedStreams.contains($0.url) }
     }
     func stop() {
         pause()
@@ -102,22 +126,30 @@ final class Playback {
         store.library.record(video, time: position, length: duration, remember: store.prefs.remember, finished: ended)
         lastSaved = position
     }
-    func tick(_ store: Store) {
+    func tick(_ store: Store) -> String? {
         if native, let item = av.currentItem {
-            if item.status == .failed {
-                if !started && attemptedStreams.count < 3,
-                    let alternate = details?.streams.first(where: { !attemptedStreams.contains($0.url) })
-                {
-                    open(alternate)
-                } else {
-                    error = "The direct stream couldn’t play. Retry, change quality or choose another source."
-                    playing = false
+            if failureReported { return nil }
+            let nowPlaying = av.timeControlStatus == .playing
+            let timedOut = !nowPlaying && startupDeadline.map { ContinuousClock.now >= $0 } == true
+            if item.status == .failed || timedOut {
+                failureReported = true
+                startupDeadline = nil
+                av.pause()
+                ready = false
+                playing = false
+                buffering = false
+                let codes = item.errorLog()?.events.reversed().map(\.errorStatusCode) ?? []
+                if let http = codes.first(where: { (400...599).contains($0) }) {
+                    return "The media server returned HTTP \(http) while opening the stream."
                 }
-                return
+                return timedOut
+                    ? "The media stream didn’t start in time."
+                    : "The player couldn’t open the media stream."
             }
+            if nowPlaying { startupDeadline = nil }
             ready = item.status == .readyToPlay
             buffering = av.timeControlStatus == .waitingToPlayAtSpecifiedRate
-            playing = av.timeControlStatus == .playing
+            playing = nowPlaying
             let t = av.currentTime().seconds
             let length = item.duration.seconds
             if ready && t.isFinite && t >= 0 { position = t }
@@ -129,6 +161,7 @@ final class Playback {
         }
         if playing { started = true }
         if abs(position - lastSaved) >= 10 { record(store) }
+        return nil
     }
 }
 

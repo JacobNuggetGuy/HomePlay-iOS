@@ -267,6 +267,9 @@ struct PlayerSheet: View {
         .frame(maxHeight: wide ? .infinity : nil)
     }
     @ViewBuilder func info(_ item: Entry) -> some View {
+        if session.buffering && session.error == nil {
+            ProgressView().controlSize(.small).accessibilityLabel("Loading video")
+        }
         if let error = session.error {
             Text(error).font(.callout).foregroundStyle(.secondary)
             HStack {
@@ -368,11 +371,12 @@ struct PlayerSheet: View {
                 Spacer()
             }
             Button {
-                session.toggle()
+                if session.error != nil { retryDirect() } else { session.toggle() }
             } label: {
                 Label(
-                    session.ended ? "Replay" : session.playing ? "Pause" : "Play",
-                    systemImage: session.ended ? "arrow.counterclockwise" : session.playing ? "pause.fill" : "play.fill"
+                    session.ended ? "Replay" : (session.playing || session.buffering) ? "Pause" : "Play",
+                    systemImage: session.ended
+                        ? "arrow.counterclockwise" : (session.playing || session.buffering) ? "pause.fill" : "play.fill"
                 )
                 .font(.title2).frame(width: 54, height: 54).foregroundStyle(.black).background(
                     store.accent, in: Circle())
@@ -470,12 +474,26 @@ struct PlayerSheet: View {
         if api.server.isEmpty && !useRoku && !requiresDirect { current.details = Details(video: entry) }
 
         async let roku = directRokuStreams(using: api, address: useRoku ? address : nil, video: entry)
-        let metadata = try? await api.details(entry)
+        let metadata: Details?
+        var lookupError: String?
+        do {
+            metadata = try await api.details(entry)
+        } catch {
+            metadata = nil
+            if !api.server.isEmpty && !forceEmbed { lookupError = error.localizedDescription }
+        }
         let fromRoku = await roku
         guard !Task.isCancelled else { return }
+
         var details = metadata ?? Details(video: entry)
         var seen = Set<URL>()
         details.streams = forceEmbed ? [] : (fromRoku + details.streams).filter { seen.insert($0.url).inserted }
+        var canRequestDirectLinks = !forceEmbed && !api.server.isEmpty && metadata != nil
+        if details.streams.isEmpty && canRequestDirectLinks {
+            canRequestDirectLinks = false
+            details.streams = await invidiousDirectLinks(using: api, video: entry)
+        }
+        guard !Task.isCancelled else { return }
         current.video = details.video
         current.chapters = details.chapters
         if let stream = details.streams.first {
@@ -487,27 +505,63 @@ struct PlayerSheet: View {
                     "This video has no compatible direct stream. You can retry or use the YouTube player for this video."
             }
             if !forceEmbed {
-                if useRoku {
+                if let lookupError {
+                    current.notice = "Invidious video lookup failed. \(lookupError)"
+                } else if useRoku {
                     current.notice =
                         "No compatible Roku stream. Check that HomePlay is open on the Roku and both devices are on the same Wi-Fi."
                 } else if hasRokuAddress && !canUseLocalNetwork {
                     current.notice = "This build lacks the local network permission needed for Roku streams."
                 } else if !api.server.isEmpty {
-                    current.notice = "Your video source didn’t provide a compatible direct stream."
+                    current.notice = "Invidious provided video details without a playable MP4 or HLS stream."
                 }
             }
         }
         current.details = details
         if current.blocked { return }
+
         var ticks = 0
+        var attemptLimit = canRequestDirectLinks ? 2 : 3
+        var candidates = details.streams
         while !Task.isCancelled {
             do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-            current.tick(store)
+            if let failure = current.tick(store) {
+                if let alternate = current.nextStream(from: candidates, limit: attemptLimit) {
+                    current.open(alternate, autoplay: true)
+                    continue
+                }
+                if canRequestDirectLinks && !current.started {
+                    canRequestDirectLinks = false
+                    let attempt = current.streamAttempt
+                    current.buffering = true
+                    current.notice = "Trying another media link from Invidious…"
+                    let links = await invidiousDirectLinks(using: api, video: entry)
+                    guard !Task.isCancelled else { return }
+                    current.notice = nil
+                    seen = Set(details.streams.map(\.url))
+                    let fresh = links.filter { seen.insert($0.url).inserted }
+                    details.streams += fresh
+                    current.details = details
+                    candidates = fresh
+                    attemptLimit += 2
+                    guard current.streamAttempt == attempt else { continue }
+                    if let alternate = current.nextStream(from: fresh, limit: attemptLimit) {
+                        current.open(alternate, autoplay: true)
+                        continue
+                    }
+                    current.buffering = false
+                }
+                current.error = failure
+            }
             ticks += 1
-            if ticks == 32 && !current.ready && current.error == nil {
-                current.error = "The player hasn’t connected. Check your network and retry."
+            if ticks == 32 && !current.native && !current.ready && current.error == nil {
+                current.error = "The YouTube player hasn’t connected. Check your network and retry."
             }
         }
+    }
+    private func invidiousDirectLinks(using catalog: Catalog, video: Entry) async -> [Stream] {
+        guard let links = try? await catalog.details(video, proxyMedia: false).streams else { return [] }
+        return links.map { Stream(label: $0.label + " · Direct", url: $0.url) }
     }
     private func directRokuStreams(using catalog: Catalog, address: String?, video: Entry) async -> [Stream] {
         guard let address else { return [] }

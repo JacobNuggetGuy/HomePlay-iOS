@@ -46,6 +46,22 @@ import Foundation
             ], base: try Server.url("https://example.com"), fallback: a)
         precondition(
             details.streams.map(\.url.absoluteString) == ["https://example.com/file"] && details.related.isEmpty)
+        let media: JSON = [
+            "videoId": a.key, "title": a.title, "hlsUrl": "/manifest.m3u8",
+            "formatStreams": [
+                ["type": "video/mp4", "url": "/combined.mp4", "qualityLabel": "360p"],
+                ["type": "video/mp4", "url": "/alternative.mp4", "qualityLabel": "360p"],
+                ["type": "video/mp4", "url": "/combined.mp4", "qualityLabel": "360p"],
+            ],
+            "adaptiveFormats": [["type": "video/mp4", "url": "/silent.mp4"]],
+        ]
+        let base = try Server.url("https://example.com")
+        let vod = Decode.details(media, base: base, fallback: a)
+        precondition(vod.streams.map(\.url.lastPathComponent) == ["combined.mp4", "alternative.mp4", "manifest.m3u8"])
+        var broadcast = media
+        broadcast["liveNow"] = true
+        precondition(
+            Decode.details(broadcast, base: base, fallback: a).streams.first?.url.lastPathComponent == "manifest.m3u8")
         let modern: JSON = [
             "contentId": b.key, "metadata": ["lockupMetadataViewModel": ["title": ["content": b.title]]],
         ]

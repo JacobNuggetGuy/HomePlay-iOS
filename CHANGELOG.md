@@ -1,5 +1,10 @@
 # HomePlay for iPhone
 
+## 1.3.2 · Build 8
+
+- Retry compatible direct links from Invidious when proxied media can’t start. Prefer combined MP4 for recordings and HLS for live streams.
+- Time out stalled startup attempts and distinguish video lookup failures from media errors. Show the HTTP status when the player reports it.
+
 ## 1.3.1 · Build 7
 
 - Keep unclassified Shorts out of Home using upload duration and the source’s Shorts metadata.
