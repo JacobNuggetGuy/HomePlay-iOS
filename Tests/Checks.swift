@@ -62,6 +62,16 @@ import Foundation
         broadcast["liveNow"] = true
         precondition(
             Decode.details(broadcast, base: base, fallback: a).streams.first?.url.lastPathComponent == "manifest.m3u8")
+        let reported = NSError(
+            domain: "AVFoundationErrorDomain", code: -11800,
+            userInfo: [
+                NSLocalizedDescriptionKey: "Failed at https://media.example.test/file?token=secret",
+                NSUnderlyingErrorKey: NSError(domain: "https://example.test/private", code: -1),
+            ])
+        precondition(PlaybackReport.codes(from: reported) == ["AVFoundationErrorDomain code -11800", "Error code -1"])
+        precondition(PlaybackReport.codes(from: nil).isEmpty)
+        let proxyMedia = Decode.details(media, base: base, fallback: a, source: .invidiousProxy)
+        precondition(proxyMedia.streams.first?.format == "MP4" && proxyMedia.streams.first?.source == .invidiousProxy)
         let modern: JSON = [
             "contentId": b.key, "metadata": ["lockupMetadataViewModel": ["title": ["content": b.title]]],
         ]

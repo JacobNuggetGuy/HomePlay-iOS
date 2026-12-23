@@ -18,7 +18,7 @@
 
 HomePlay brings the [Roku project](https://github.com/JacobNuggetGuy/HomePlay) to iPhone with native SwiftUI navigation, custom playback controls and a library for each person who uses the phone. Built against the iOS 26 SDK, the system tab bar adopts Liquid Glass on iOS 26. Older phones use their native tab bar.
 
-**1.3.2 · iPhone.** This is an independent client. Public feeds and embedded playback depend on YouTube availability. Read the [compatibility notes](docs/PORT.md) before installing.
+**1.3.3 · iPhone.** This is an independent client. Public feeds and embedded playback depend on YouTube availability. Read the [compatibility notes](docs/PORT.md) before installing.
 
 | Home | Search | Following | Library |
 | --- | --- | --- | --- |
@@ -50,7 +50,7 @@ Keep certificates, profiles and passwords on your device. This repo needs no sig
 
 ## Playback and privacy
 
-- **[1.3.2](docs/v1.3.2.md)** improves Invidious playback recovery and reports when the video lookup or the media request fails.
+- **[1.3.3](docs/v1.3.3.md)** adds a copyable playback report for failed streams.
 - **Built-in source** uses public metadata and the YouTube iframe player inside a nonpersistent web view. Additional HomePlay controls expand below the video. YouTube restrictions and advertising still apply. Availability can change. YouTube receives playback, image and metadata requests.
 - **Optional Invidious** uses an HTTPS instance you trust. AVKit plays compatible muxed MP4 or HLS streams when supplied. Otherwise HomePlay can use the YouTube embed. A connected Invidious API token stays in the device Keychain. See [Google setup](docs/google.md) for separate read-only Google subscription access.
 - **Your library** lives in Application Support. Reactions stay local. The app sends subscriptions to Invidious only when connected. Optional SponsorBlock requests include a video ID. Local Roku control uses HTTP on your trusted LAN.

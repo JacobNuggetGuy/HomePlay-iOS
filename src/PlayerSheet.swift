@@ -13,6 +13,7 @@ struct PlayerSheet: View {
     @State private var path: [Entry] = []
     @State private var description = false
     @State private var showRoku = false
+    @State private var showDiagnostics = false
     @State private var showSources = false
     @State private var sourceBeforeSetup = ""
     @State private var embeddedSelection: UUID?
@@ -121,6 +122,9 @@ struct PlayerSheet: View {
                 SourceSettings().toolbar { Button("Cancel") { showSources = false } }
             }
         }
+        .sheet(isPresented: $showDiagnostics) {
+            PlaybackDetailsSheet(report: diagnosticReport)
+        }
         .sheet(isPresented: $description) {
             NavigationStack {
                 ScrollView { Text(session.details?.description ?? "").textSelection(.enabled).padding() }
@@ -131,6 +135,13 @@ struct PlayerSheet: View {
         }
     }
     var next: Entry? { store.queue.first ?? session.details?.related.first }
+    private var diagnosticReport: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Dev"
+        let videoID = session.video.map { Entry.valid($0.key) ? $0.key : "Unavailable" } ?? "Unavailable"
+        let lines = session.diagnostics.isEmpty ? ["No additional error codes were reported."] : session.diagnostics
+        return (["HomePlay \(version) · iOS \(UIDevice.current.systemVersion)", "Video ID \(videoID)", ""] + lines)
+            .joined(separator: "\n")
+    }
     private var sourceConfiguration: String {
         "\(store.prefs.server)|\(store.prefs.roku)|\(store.prefs.rokuStreams == true)"
     }
@@ -278,6 +289,13 @@ struct PlayerSheet: View {
                     Button("Use YouTube player") { playEmbedded() }
                 }
                 Link("Open in YouTube", destination: item.link)
+            }.buttonStyle(.bordered)
+        }
+        if session.error != nil || (!session.native && !session.diagnostics.isEmpty) {
+            Button {
+                showDiagnostics = true
+            } label: {
+                Label("Playback details", systemImage: "info.circle")
             }.buttonStyle(.bordered)
         }
         if session.native, let status = session.sponsorStatus { Label(status, systemImage: "shield").font(.caption) }
@@ -473,14 +491,21 @@ struct PlayerSheet: View {
         let address = store.prefs.roku
         if api.server.isEmpty && !useRoku && !requiresDirect { current.details = Details(video: entry) }
 
-        async let roku = directRokuStreams(using: api, address: useRoku ? address : nil, video: entry)
+        async let roku = directRokuStreams(
+            using: api, address: useRoku ? address : nil, video: entry, playback: current)
         let metadata: Details?
         var lookupError: String?
         do {
             metadata = try await api.details(entry)
+            if !api.server.isEmpty && !forceEmbed {
+                current.recordDiagnostic("Invidious proxy lookup — \(metadata?.streams.count ?? 0) compatible links.")
+            }
         } catch {
             metadata = nil
-            if !api.server.isEmpty && !forceEmbed { lookupError = error.localizedDescription }
+            if !api.server.isEmpty && !forceEmbed {
+                lookupError = error.localizedDescription
+                recordLookupFailure(error, for: current, stage: "Invidious proxy lookup")
+            }
         }
         let fromRoku = await roku
         guard !Task.isCancelled else { return }
@@ -491,7 +516,7 @@ struct PlayerSheet: View {
         var canRequestDirectLinks = !forceEmbed && !api.server.isEmpty && metadata != nil
         if details.streams.isEmpty && canRequestDirectLinks {
             canRequestDirectLinks = false
-            details.streams = await invidiousDirectLinks(using: api, video: entry)
+            details.streams = await invidiousDirectLinks(using: api, video: entry, playback: current)
         }
         guard !Task.isCancelled else { return }
         current.video = details.video
@@ -535,7 +560,7 @@ struct PlayerSheet: View {
                     let attempt = current.streamAttempt
                     current.buffering = true
                     current.notice = "Trying another media link from Invidious…"
-                    let links = await invidiousDirectLinks(using: api, video: entry)
+                    let links = await invidiousDirectLinks(using: api, video: entry, playback: current)
                     guard !Task.isCancelled else { return }
                     current.notice = nil
                     seen = Set(details.streams.map(\.url))
@@ -555,17 +580,78 @@ struct PlayerSheet: View {
             }
             ticks += 1
             if ticks == 32 && !current.native && !current.ready && current.error == nil {
+                current.recordDiagnostic("YouTube embed — Startup timed out.")
                 current.error = "The YouTube player hasn’t connected. Check your network and retry."
             }
         }
     }
-    private func invidiousDirectLinks(using catalog: Catalog, video: Entry) async -> [Stream] {
-        guard let links = try? await catalog.details(video, proxyMedia: false).streams else { return [] }
-        return links.map { Stream(label: $0.label + " · Direct", url: $0.url) }
-    }
-    private func directRokuStreams(using catalog: Catalog, address: String?, video: Entry) async -> [Stream] {
-        guard let address else { return [] }
-        return (try? await catalog.rokuStreams(for: video, address: address)) ?? []
+    private func recordLookupFailure(_ error: Error, for playback: Playback, stage: String) {
+        guard !Task.isCancelled else { return }
+        let details =
+            (error as? HTTPFailure).map { "HTTP \($0.code)" }
+            ?? PlaybackReport.codes(from: error as NSError).joined(separator: " · ")
+        playback.recordDiagnostic("\(stage) — \(details).")
     }
 
+    private func invidiousDirectLinks(using catalog: Catalog, video: Entry, playback: Playback) async -> [Stream] {
+        do {
+            let links = try await catalog.details(video, proxyMedia: false).streams
+            try Task.checkCancellation()
+            playback.recordDiagnostic("Invidious direct lookup — \(links.count) compatible links.")
+            return links.map { link in
+                Stream(label: link.label + " · Direct", url: link.url, format: link.format, source: link.source)
+            }
+        } catch {
+            recordLookupFailure(error, for: playback, stage: "Invidious direct lookup")
+            return []
+        }
+    }
+    private func directRokuStreams(using catalog: Catalog, address: String?, video: Entry, playback: Playback) async
+        -> [Stream]
+    {
+        guard let address else { return [] }
+        do {
+            let streams = try await catalog.rokuStreams(for: video, address: address)
+            try Task.checkCancellation()
+            playback.recordDiagnostic("Roku lookup — \(streams.count) compatible links.")
+            return streams
+        } catch {
+            recordLookupFailure(error, for: playback, stage: "Roku lookup")
+            return []
+        }
+    }
+
+}
+
+private struct PlaybackDetailsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+    let report: String
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Share this report to help diagnose playback. It includes error codes and the video ID.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Text(report)
+                        .font(.system(.callout, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack {
+                        Button {
+                            UIPasteboard.general.string = report
+                            copied = true
+                        } label: {
+                            Label(copied ? "Copied" : "Copy report", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        }
+                        ShareLink(item: report)
+                    }.buttonStyle(.bordered)
+                }.padding()
+            }
+            .navigationTitle("Playback details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+        }
+    }
 }

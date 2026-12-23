@@ -126,8 +126,39 @@ struct Page {
     var banner: URL?
 }
 struct Stream: Hashable {
+    enum Source: String {
+        case unspecified = "Direct playback"
+        case invidiousProxy = "Invidious proxy"
+        case invidiousDirect = "Invidious direct link"
+        case roku = "Roku"
+    }
+
     let label: String
     let url: URL
+    var format = "Media"
+    var source = Source.unspecified
+}
+
+enum PlaybackReport {
+    // Share error codes only. NSError descriptions, userInfo and player logs
+    // can contain signed stream links or other request details.
+    static func code(domain: String?, value: Int) -> String {
+        guard let domain, domain.range(of: "^[A-Za-z][A-Za-z0-9._-]{0,63}$", options: .regularExpression) != nil
+        else { return "Error code \(value)" }
+        return "\(domain) code \(value)"
+    }
+
+    static func codes(from error: NSError?) -> [String] {
+        var current = error
+        var result: [String] = []
+        for _ in 0..<4 {
+            guard let next = current else { break }
+            let value = code(domain: next.domain, value: next.code)
+            if !result.contains(value) { result.append(value) }
+            current = next.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return result
+    }
 }
 struct Details {
     var video: Entry

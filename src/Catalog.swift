@@ -101,16 +101,20 @@ enum Decode {
         return Page(
             items: list.compactMap(entry).unique(), next: o["continuation"] as? String, summary: o.str("description"))
     }
-    static func details(_ json: JSON, base: URL, fallback: Entry) -> Details {
+    static func details(_ json: JSON, base: URL, fallback: Entry, source: Stream.Source = .unspecified) -> Details {
         var streams: [Stream] = []
-        let hls = secureURL(json.str("hlsUrl"), base: base).map { Stream(label: "Auto (HLS)", url: $0) }
+        let hls = secureURL(json.str("hlsUrl"), base: base).map {
+            Stream(label: "Auto (HLS)", url: $0, format: "HLS", source: source)
+        }
         let live = json["liveNow"] as? Bool ?? fallback.live
         if live, let hls { streams.append(hls) }
         // Only muxed video and audio are usable here. Adaptive video-only tracks would play silently.
         for row in json.rows("formatStreams") where row.str("type").contains("video/mp4") {
             guard let url = secureURL(row.str("url"), base: base) else { continue }
             let label = firstText(row.str("qualityLabel"), row.str("resolution"), row.str("quality"), "MP4")
-            if !streams.contains(where: { $0.url == url }) { streams.append(Stream(label: label, url: url)) }
+            if !streams.contains(where: { $0.url == url }) {
+                streams.append(Stream(label: label, url: url, format: "MP4", source: source))
+            }
         }
         if !live, let hls, !streams.contains(where: { $0.url == hls.url }) { streams.append(hls) }
         var item = entry(json).flatMap { $0.id == fallback.id ? $0 : nil } ?? fallback
@@ -462,7 +466,7 @@ struct Catalog {
         guard let json = try JSONSerialization.jsonObject(with: data) as? JSON, json.str("videoId") == item.key else {
             throw Problem.format
         }
-        return Decode.details(json, base: base, fallback: item).streams.filter { stream in
+        return Decode.details(json, base: base, fallback: item, source: .roku).streams.filter { stream in
             guard let host = stream.url.host?.lowercased() else { return false }
             return host == "googlevideo.com" || host.hasSuffix(".googlevideo.com")
         }

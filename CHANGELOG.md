@@ -1,5 +1,9 @@
 # HomePlay for iPhone
 
+## 1.3.3 · Build 9
+
+- Add **Playback details** with a copyable report of source lookups, failed media attempts and available iOS error codes. Reports omit credentials and signed stream URLs.
+
 ## 1.3.2 · Build 8
 
 - Retry compatible direct links from Invidious when proxied media can’t start. Prefer combined MP4 for recordings and HLS for live streams.

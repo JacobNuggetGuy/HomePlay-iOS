@@ -18,6 +18,11 @@ final class Playback {
     var ready = false
     var ended = false
     var error: String?
+    private(set) var diagnostics: [String] = []
+    func recordDiagnostic(_ message: String) {
+        diagnostics.append(message)
+        if diagnostics.count > 12 { diagnostics.removeFirst() }
+    }
     var speed = 1.0
     var ranges: [ClosedRange<Double>] = []
     var lastSaved = 0.0
@@ -138,8 +143,24 @@ final class Playback {
                 ready = false
                 playing = false
                 buffering = false
-                let codes = item.errorLog()?.events.reversed().map(\.errorStatusCode) ?? []
-                if let http = codes.first(where: { (400...599).contains($0) }) {
+                let events = item.errorLog()?.events ?? []
+                let event = events.last
+                let statuses = events.reversed().map(\.errorStatusCode)
+                let http = statuses.first(where: { (400...599).contains($0) })
+                let playerError = (item.error ?? av.error).map { $0 as NSError }
+                var codes = PlaybackReport.codes(from: playerError)
+                if let event {
+                    let value = PlaybackReport.code(domain: event.errorDomain, value: event.errorStatusCode)
+                    if !codes.contains(value) { codes.append(value) }
+                }
+                if let http { codes.append("HTTP \(http)") }
+                let source = stream?.source.rawValue ?? Stream.Source.unspecified.rawValue
+                let format = stream?.format ?? "Media"
+                let reason = timedOut ? "Startup timed out" : "Stream failed"
+                recordDiagnostic(
+                    "\(source) (\(format)) — \(reason). "
+                        + (codes.isEmpty ? "iOS provided no error code." : codes.joined(separator: " · ")))
+                if let http {
                     return "The media server returned HTTP \(http) while opening the stream."
                 }
                 return timedOut
@@ -246,6 +267,7 @@ struct EmbeddedVideo: UIViewRepresentable {
                 if s.muted { s.command("mute()") }
             }
             if let code = payload["error"] as? Int {
+                s.recordDiagnostic("YouTube embed — Player error \(code).")
                 s.error = "YouTube couldn’t embed this video (\(code)). Open it in YouTube instead."
             }
             if let state = payload["state"] as? Int {
