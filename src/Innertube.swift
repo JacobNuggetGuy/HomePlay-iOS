@@ -736,7 +736,7 @@ enum TVPairing {
         let response = try await Http.post(
             "https://www.youtube.com/youtubei/v1/account/accounts_list?prettyPrint=false&alt=json",
             body, headers: ["Authorization": "Bearer \(accessToken)"])
-        let contents = response.field("contents").rows(0).field("accountSectionListRenderer")
+        let contents = response.rows("contents").rows(0).field("accountSectionListRenderer")
             .rows("contents").rows(0).field("accountItemSectionRenderer").rows("contents")
         guard !contents.isEmpty else { throw PairingError.accounts }
         var out: [Account] = []

@@ -175,28 +175,28 @@ final class Walker {
 
         // Watch-page + channel headers
         add("videoOwnerRenderer") { videoOwner($0, $1) }
-        add("videoSecondaryInfoRenderer") { _ in }
-        add("commentsEntryPointHeaderRenderer") { _ in }
+        add("videoSecondaryInfoRenderer") { _, _ in }
+        add("commentsEntryPointHeaderRenderer") { _, _ in }
         add("c4TabbedHeaderRenderer") { c4Header($0, $1) }
         add("pageHeaderRenderer") { pageHeader($0, $1) }
         add("aboutChannelViewModel") { about($0, $1) }
-        add("didYouMeanRenderer") { _ in }
-        add("showingResultsForRenderer") { _ in }
-        add("includingResultsForRenderer") { _ in }
-        add("messageRenderer") { _ in }
-        add("adSlotRenderer") { _ in }
-        add("merchandiseShelfRenderer") { _ in }
-        add("horizontalCardListRenderer") { _ in }
-        add("alertRenderer") { _ in }
-        add("alertWithButtonRenderer") { _ in }
-        add("backgroundPromoRenderer") { _ in }
-        add("feedNudgeRenderer") { _ in }
-        add("recognitionShelfRenderer") { _ in }
-        add("searchFrictionViewModel") { _ in }
-        add("clickTrackingParams") { _ in }
-        add("postRenderer") { _ in }
-        add("hashtagTileRenderer") { _ in }
-        add("expandableTabRenderer") { _ in }
+        add("didYouMeanRenderer") { _, _ in }
+        add("showingResultsForRenderer") { _, _ in }
+        add("includingResultsForRenderer") { _, _ in }
+        add("messageRenderer") { _, _ in }
+        add("adSlotRenderer") { _, _ in }
+        add("merchandiseShelfRenderer") { _, _ in }
+        add("horizontalCardListRenderer") { _, _ in }
+        add("alertRenderer") { _, _ in }
+        add("alertWithButtonRenderer") { _, _ in }
+        add("backgroundPromoRenderer") { _, _ in }
+        add("feedNudgeRenderer") { _, _ in }
+        add("recognitionShelfRenderer") { _, _ in }
+        add("searchFrictionViewModel") { _, _ in }
+        add("clickTrackingParams") { _, _ in }
+        add("postRenderer") { _, _ in }
+        add("hashtagTileRenderer") { _, _ in }
+        add("expandableTabRenderer") { _, _ in }
         return map
     }()
 
@@ -253,12 +253,9 @@ final class Walker {
         let o = node as? JSON ?? [:]
         if o.str("sectionIdentifier") == "comment-item-section" {
             for item in o.rows("contents") {
-                if let token = item.field("continuationItemRenderer")
-                    .field("continuationEndpoint").field("continuationCommand").str("token"),
-                    !token.isEmpty
-                {
-                    ctx.commentToken = token
-                }
+                let token = item.field("continuationItemRenderer")
+                    .field("continuationEndpoint").field("continuationCommand").str("token")
+                if !token.isEmpty { ctx.commentToken = token }
             }
         }
         walk(node, ctx)
@@ -362,8 +359,8 @@ final class Walker {
         ]
         let views = o.str("videoInfo")
         if !views.isEmpty { row["viewCountText"] = views }
-        if let author, !author.isEmpty { row["author"] = author }
-        if let authorId, !authorId.isEmpty { row["authorId"] = authorId }
+        if !author.isEmpty { row["author"] = author }
+        if !authorId.isEmpty { row["authorId"] = authorId }
         let thumbs = o.field("thumbnail").rows("thumbnails")
         if !thumbs.isEmpty { row["videoThumbnails"] = thumbs }
         ctx.push(row)
@@ -484,7 +481,7 @@ final class Walker {
         if !thumbs.isEmpty { return thumbs }
         return [[
             "url": "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg", "width": 480, "height": 360,
-        ] as Any]
+        ] as JSON]
     }
 
     private func tile(_ node: Any, _ ctx: Ctx) {
