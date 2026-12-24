@@ -26,9 +26,12 @@ html = f"""<!doctype html>
 body {{margin:0;background:#0e1520;color:#fff;font:16px system-ui,sans-serif}}
 video {{display:block;width:100%;aspect-ratio:16/9;background:#000}}
 p {{margin:.75rem .9rem}}
+button {{margin:.2rem .4rem .6rem .8rem;min-height:44px;font:inherit}}
 </style></head><body>
-<video playsinline controls muted disableremoteplayback aria-label="Silent DASH sample"></video>
+<video playsinline controls muted disableremoteplayback x-webkit-airplay="deny" aria-label="Silent DASH sample"></video>
 <p id="status" data-state="loading" role="status">Loading the DASH sample…</p>
+<button id="run" type="button">Start DASH test</button>
+<button id="retry" type="button">Test WebKit directly</button>
 <script>{script}</script><script>const fixture = {payload};\n{player}</script>
 </body></html>"""
 Path(sys.argv[1]).write_text(html)

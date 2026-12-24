@@ -2,7 +2,7 @@ name: Build DASH test IPA
 on:
   workflow_dispatch:
   push:
-    tags: ['v1.3.7-dash.1']
+    tags: ['v1.3.7-dash.2']
 permissions:
   contents: read
 jobs:
@@ -53,7 +53,7 @@ jobs:
             .build/Home.png
             .build/DASH.png
   release:
-    if: github.ref == 'refs/tags/v1.3.7-dash.1'
+    if: github.ref == 'refs/tags/v1.3.7-dash.2'
     needs: build
     runs-on: ubuntu-latest
     permissions:

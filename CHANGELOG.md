@@ -1,5 +1,10 @@
 # HomePlay for iPhone
 
+## 1.3.7 DASH test 2 · Build 14
+
+- Start the isolated DASH test with an explicit tap and set a dedicated web origin.
+- Add a direct WebKit media-source test for the same bundled sample and show which engine path reports a failure.
+
 ## 1.3.7 DASH test · Build 13
 
 - Add a standalone, offline DASH playback experiment for a bundled, unencrypted test video.

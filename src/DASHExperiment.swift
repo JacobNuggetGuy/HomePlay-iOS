@@ -8,9 +8,9 @@ struct DASHExperiment: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if Bundle.main.url(forResource: "DASHExperiment", withExtension: "html") != nil {
-                    Text("Tap Play to test the bundled, silent DASH sample.")
+                    Text("Tap Start DASH test to play the bundled, silent sample.")
                     DASHExperimentPlayer(smokeTest: smokeTest)
-                        .frame(height: 300)
+                        .frame(height: 390)
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                 } else {
                     ContentUnavailableView(
@@ -33,7 +33,7 @@ private struct DASHExperimentPlayer: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.allowsInlineMediaPlayback = true
-        if smokeTest { config.mediaTypesRequiringUserActionForPlayback = [] }
+        config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(context.coordinator, name: "dashExperiment")
         let view = WKWebView(frame: .zero, configuration: config)
         view.scrollView.isScrollEnabled = false
@@ -44,7 +44,7 @@ private struct DASHExperimentPlayer: UIViewRepresentable {
         if smokeTest {
             html = html.replacingOccurrences(of: "\"autoplay\":false", with: "\"autoplay\":true")
         }
-        view.loadHTMLString(html, baseURL: nil)
+        view.loadHTMLString(html, baseURL: URL(string: "https://dash-test.homeplay.invalid/"))
         return view
     }
 
