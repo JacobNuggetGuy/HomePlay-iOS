@@ -1,18 +1,30 @@
 """Check the release ZIP itself, independently of the staging directory."""
-import os
 import plistlib
 import sys
 import zipfile
 
 with zipfile.ZipFile(sys.argv[1]) as ipa:
     info = plistlib.loads(ipa.read("Payload/HomePlay.app/Info.plist"))
+    binary = ipa.read("Payload/HomePlay.app/HomePlay")
 
-client = os.environ["GOOGLE_IOS_CLIENT_ID"].strip()
-if not client or info.get("GIDClientID") != client:
-    sys.exit("Packaged Google client ID missing or incorrect")
 if info["CFBundleIdentifier"] != "com.jacobnuggetguy.homeplay":
     sys.exit("Unexpected HomePlay bundle ID")
-callback = "com.googleusercontent.apps." + client.split(".")[0]
-if not any(callback in item["CFBundleURLSchemes"] for item in info.get("CFBundleURLTypes", [])):
-    sys.exit("Google callback scheme missing")
-print("::notice::Verified Google client ID, bundle identifier and callback scheme in the IPA.")
+
+# The Roku-mirroring backend must be in the build. Only long strings are
+# checked: Swift embeds short literals in code as immediates, so they never
+# appear contiguously in the binary.
+for needle in (
+    b"o/oauth2/device/code",
+    b"playlet-v8556.ondigitalocean.app",
+    b"youtubei/v1/player",
+):
+    if needle not in binary:
+        sys.exit(f"Roku backend marker missing from the binary: {needle!r}")
+
+# The old Google OAuth client must NOT be configured anymore.
+if info.get("GIDClientID"):
+    sys.exit("Legacy Google OAuth client ID still present")
+if info.get("CFBundleURLTypes"):
+    sys.exit("Legacy Google OAuth callback scheme still present")
+
+print("::notice::Verified bundle identifier and the TV pairing backend in the IPA.")

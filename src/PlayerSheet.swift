@@ -510,23 +510,50 @@ struct PlayerSheet: View {
         let address = store.prefs.roku
         if api.server.isEmpty && !useRoku && !requiresDirect { current.details = Details(video: entry) }
 
+        // The Roku backend, ported natively: TV client through the decipher
+        // service, with iOS-client HLS for native AVPlayer playback. Primary
+        // source; Invidious, the local Roku and the web player stay fallbacks.
+        var innertubeDetails: Details?
+        if !forceEmbed {
+            do {
+                let json = try await Innertube.details(for: entry)
+                var decoded = Decode.details(
+                    json, base: URL(string: "https://www.youtube.com")!, fallback: entry)
+                // HLS first: native adaptive playback, then deciphered MP4s.
+                decoded.streams.sort { left, _ in left.format == "HLS" }
+                if decoded.streams.isEmpty {
+                    current.recordDiagnostic("HomePlay backend — no compatible stream in the response.")
+                } else {
+                    current.recordDiagnostic(
+                        "HomePlay backend — \(decoded.streams.count) native streams (HLS + MP4).")
+                }
+                innertubeDetails = decoded
+            } catch {
+                current.recordDiagnostic("HomePlay backend — \(error.localizedDescription)")
+            }
+        }
+
         async let roku = directRokuStreams(
             using: api, address: useRoku ? address : nil, video: entry, playback: current)
         let metadata: Details?
         var lookupError: String?
-        do {
-            metadata = try await api.details(entry)
-            if !api.server.isEmpty && !forceEmbed {
-                current.recordDiagnostic("Invidious proxy lookup — \(metadata?.streams.count ?? 0) compatible links.")
-            }
-        } catch {
-            metadata = nil
-            if !api.server.isEmpty && !forceEmbed {
-                lookupError = error.localizedDescription
-                recordLookupFailure(error, for: current, stage: "Invidious proxy lookup")
+        if let innertubeDetails, !innertubeDetails.streams.isEmpty {
+            metadata = innertubeDetails
+        } else {
+            do {
+                metadata = try await api.details(entry)
+                if !api.server.isEmpty && !forceEmbed {
+                    current.recordDiagnostic("Invidious proxy lookup — \(metadata?.streams.count ?? 0) compatible links.")
+                }
+            } catch {
+                metadata = nil
+                if !api.server.isEmpty && !forceEmbed {
+                    lookupError = error.localizedDescription
+                    recordLookupFailure(error, for: current, stage: "Invidious proxy lookup")
+                }
             }
         }
-        let fromRoku = await roku
+        let fromRoku = (innertubeDetails?.streams.isEmpty == false) ? [] : await roku
         guard !Task.isCancelled else { return }
 
         var details = metadata ?? Details(video: entry)
