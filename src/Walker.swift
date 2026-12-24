@@ -107,39 +107,39 @@ final class Walker {
         func add(_ name: String, _ handler: @escaping (Any, Ctx) -> Void) { map[name] = handler }
 
         // Containers
-        add("twoColumnSearchResultsRenderer") { walk($0, $1) }
-        add("singleColumnBrowseResultsRenderer") { walk($0, $1) }
-        add("twoColumnBrowseResultsRenderer") { walk($0, $1) }
-        add("twoColumnWatchNextResults") { walk($0, $1) }
-        add("watchNextEndScreenRenderer") { walk($0, $1) }
-        add("sectionListRenderer") { walk($0, $1) }
-        add("sectionListContinuation") { walk($0, $1) }
-        add("richSectionRenderer") { walk($0, $1) }
-        add("itemSectionRenderer") { itemSection($0, $1) }
-        add("richItemRenderer") { walk($0, $1) }
-        add("richGridRenderer") { walk($0, $1) }
-        add("gridRenderer") { gridRenderer($0, $1) }
-        add("verticalListRenderer") { walk($0, $1) }
-        add("horizontalListRenderer") { walk($0, $1) }
-        add("horizontalListContinuation") { walk($0, $1) }
-        add("expandedShelfContentsRenderer") { walk($0, $1) }
-        add("channelFeaturedContentRenderer") { walk($0, $1) }
-        add("playlistVideoListRenderer") { walk($0, $1) }
-        add("playlistVideoListContinuation") { walk($0, $1) }
-        add("appendContinuationItemsAction") { walk($0, $1) }
-        add("reloadContinuationItemsCommand") { walk($0, $1) }
-        add("gridContinuation") { walk($0, $1) }
-        add("horizontalMovieListRenderer") { walk($0, $1) }
-        add("tvBrowseRenderer") { walk($0, $1) }
-        add("tvSurfaceContentRenderer") { walk($0, $1) }
-        add("twoColumnRenderer") { twoColumn($0, $1) }
-        add("shelfRenderer") { shelf($0, $1) }
-        add("richShelfRenderer") { shelf($0, $1) }
-        add("reelShelfRenderer") { shelf($0, $1) }
-        add("continuationItemRenderer") { continuation($0, $1) }
-        add("feedFilterChipBarRenderer") { chipBar($0, $1) }
-        add("chipBarViewModel") { chipBarViewModel($0, $1) }
-        add("tabRenderer") { tab($0, $1) }
+        add("twoColumnSearchResultsRenderer") { self.walk($0, $1) }
+        add("singleColumnBrowseResultsRenderer") { self.walk($0, $1) }
+        add("twoColumnBrowseResultsRenderer") { self.walk($0, $1) }
+        add("twoColumnWatchNextResults") { self.walk($0, $1) }
+        add("watchNextEndScreenRenderer") { self.walk($0, $1) }
+        add("sectionListRenderer") { self.walk($0, $1) }
+        add("sectionListContinuation") { self.walk($0, $1) }
+        add("richSectionRenderer") { self.walk($0, $1) }
+        add("itemSectionRenderer") { self.itemSection($0, $1) }
+        add("richItemRenderer") { self.walk($0, $1) }
+        add("richGridRenderer") { self.walk($0, $1) }
+        add("gridRenderer") { self.gridRenderer($0, $1) }
+        add("verticalListRenderer") { self.walk($0, $1) }
+        add("horizontalListRenderer") { self.walk($0, $1) }
+        add("horizontalListContinuation") { self.walk($0, $1) }
+        add("expandedShelfContentsRenderer") { self.walk($0, $1) }
+        add("channelFeaturedContentRenderer") { self.walk($0, $1) }
+        add("playlistVideoListRenderer") { self.walk($0, $1) }
+        add("playlistVideoListContinuation") { self.walk($0, $1) }
+        add("appendContinuationItemsAction") { self.walk($0, $1) }
+        add("reloadContinuationItemsCommand") { self.walk($0, $1) }
+        add("gridContinuation") { self.walk($0, $1) }
+        add("horizontalMovieListRenderer") { self.walk($0, $1) }
+        add("tvBrowseRenderer") { self.walk($0, $1) }
+        add("tvSurfaceContentRenderer") { self.walk($0, $1) }
+        add("twoColumnRenderer") { self.twoColumn($0, $1) }
+        add("shelfRenderer") { self.shelf($0, $1) }
+        add("richShelfRenderer") { self.shelf($0, $1) }
+        add("reelShelfRenderer") { self.shelf($0, $1) }
+        add("continuationItemRenderer") { self.continuation($0, $1) }
+        add("feedFilterChipBarRenderer") { self.chipBar($0, $1) }
+        add("chipBarViewModel") { self.chipBarViewModel($0, $1) }
+        add("tabRenderer") { self.tab($0, $1) }
 
         // Catch-all continuation shapes
         add("nextContinuationData") { node, ctx in
@@ -154,32 +154,32 @@ final class Walker {
         }
 
         // Items
-        add("videoRenderer") { video($0, $1) }
-        add("gridVideoRenderer") { video($0, $1) }
-        add("compactVideoRenderer") { video($0, $1) }
-        add("endScreenVideoRenderer") { video($0, $1) }
-        add("playlistVideoRenderer") { playlistVideo($0, $1) }
-        add("playlistPanelVideoRenderer") { playlistVideo($0, $1) }
-        add("channelRenderer") { channel($0, $1) }
-        add("gridChannelRenderer") { channel($0, $1) }
-        add("playlistRenderer") { playlist($0, $1) }
-        add("gridPlaylistRenderer") { playlist($0, $1) }
-        add("radioRenderer") { playlist($0, $1) }
-        add("compactRadioRenderer") { playlist($0, $1) }
-        add("movieRenderer") { video($0, $1) }
-        add("gridMovieRenderer") { video($0, $1) }
-        add("compactMovieRenderer") { video($0, $1) }
-        add("shortsLockupViewModel") { shorts($0, $1) }
-        add("lockupViewModel") { lockup($0, $1) }
-        add("tileRenderer") { tile($0, $1) }
+        add("videoRenderer") { self.video($0, $1) }
+        add("gridVideoRenderer") { self.video($0, $1) }
+        add("compactVideoRenderer") { self.video($0, $1) }
+        add("endScreenVideoRenderer") { self.video($0, $1) }
+        add("playlistVideoRenderer") { self.playlistVideo($0, $1) }
+        add("playlistPanelVideoRenderer") { self.playlistVideo($0, $1) }
+        add("channelRenderer") { self.channel($0, $1) }
+        add("gridChannelRenderer") { self.channel($0, $1) }
+        add("playlistRenderer") { self.playlist($0, $1) }
+        add("gridPlaylistRenderer") { self.playlist($0, $1) }
+        add("radioRenderer") { self.playlist($0, $1) }
+        add("compactRadioRenderer") { self.playlist($0, $1) }
+        add("movieRenderer") { self.video($0, $1) }
+        add("gridMovieRenderer") { self.video($0, $1) }
+        add("compactMovieRenderer") { self.video($0, $1) }
+        add("shortsLockupViewModel") { self.shorts($0, $1) }
+        add("lockupViewModel") { self.lockup($0, $1) }
+        add("tileRenderer") { self.tile($0, $1) }
 
         // Watch-page + channel headers
-        add("videoOwnerRenderer") { videoOwner($0, $1) }
+        add("videoOwnerRenderer") { self.videoOwner($0, $1) }
         add("videoSecondaryInfoRenderer") { _, _ in }
         add("commentsEntryPointHeaderRenderer") { _, _ in }
-        add("c4TabbedHeaderRenderer") { c4Header($0, $1) }
-        add("pageHeaderRenderer") { pageHeader($0, $1) }
-        add("aboutChannelViewModel") { about($0, $1) }
+        add("c4TabbedHeaderRenderer") { self.c4Header($0, $1) }
+        add("pageHeaderRenderer") { self.pageHeader($0, $1) }
+        add("aboutChannelViewModel") { self.about($0, $1) }
         add("didYouMeanRenderer") { _, _ in }
         add("showingResultsForRenderer") { _, _ in }
         add("includingResultsForRenderer") { _, _ in }
