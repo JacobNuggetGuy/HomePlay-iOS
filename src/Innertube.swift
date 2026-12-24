@@ -105,9 +105,7 @@ enum Innertube {
     private static let sessionLock = NSLock()
 
     static func session(forceRefresh: Bool = false) async -> Session {
-        sessionLock.lock()
-        let cached = cachedSession
-        sessionLock.unlock()
+        let cached = sessionLock.withLock { cachedSession }
         if let cached, !forceRefresh { return cached }
         do {
             let text = try await String(
@@ -118,9 +116,7 @@ enum Innertube {
             let visitor = Self.extract(text: text, key: "visitorData")
             let potId = Self.extract(text: text, key: "LIVING_ROOM_PO_TOKEN_ID")
             let fresh = Session(visitorData: visitor, livingRoomPoTokenId: potId)
-            sessionLock.lock()
-            cachedSession = fresh
-            sessionLock.unlock()
+            sessionLock.withLock { cachedSession = fresh }
             return fresh
         } catch {
             return cached ?? Session.blank
@@ -168,26 +164,19 @@ enum Innertube {
     private static let stsLock = NSLock()
 
     static func signatureTimestamp() async throws -> Int {
-        stsLock.lock()
-        let cached = cachedSts
-        stsLock.unlock()
-        if let cached { return cached }
+        if let cached = stsLock.withLock({ cachedSts }) { return cached }
         let text = try await String(
             decoding: Http.get("\(decipherService)/v1/sts"), as: UTF8.self)
         guard let data = text.data(using: .utf8),
             let json = try JSONSerialization.jsonObject(with: data) as? JSON,
             let sts = (json["sts"] as? NSNumber)?.intValue ?? (json["sts"] as? String).flatMap(Int.init)
         else { throw InnertubeError.invalid("sts service") }
-        stsLock.lock()
-        cachedSts = sts
-        stsLock.unlock()
+        stsLock.withLock { cachedSts = sts }
         return sts
     }
 
     static func clearSignatureTimestamp() {
-        stsLock.lock()
-        cachedSts = nil
-        stsLock.unlock()
+        stsLock.withLock { cachedSts = nil }
     }
 
     // MARK: Contexts (port of Context.brs)
@@ -355,8 +344,9 @@ extension Innertube {
         if let index = items.firstIndex(where: { $0.name == "cver" }), let cver {
             items[index] = URLQueryItem(name: "cver", value: cver)
         }
-        components.queryItems = items
-        return components.url?.absoluteString ?? url
+        var updated = components
+        updated.queryItems = items
+        return updated.url?.absoluteString ?? url
     }
 }
 
@@ -483,9 +473,9 @@ extension Innertube {
             details["description"] = video.str("shortDescription")
             details["lengthSeconds"] = video.str("lengthSeconds")
             details["viewCount"] = video.str("viewCount")
-            if let published = response.field("microformat").field("playerMicroformatRenderer")
-                .str("publishDate"), !published.isEmpty
-            {
+            let published = response.field("microformat").field("playerMicroformatRenderer")
+                .str("publishDate")
+            if !published.isEmpty {
                 details["published"] = isoDate(published)?.timeIntervalSince1970 ?? 0
                 details["publishedText"] = published
             }
@@ -500,12 +490,14 @@ extension Innertube {
                 if !label.isEmpty { out["qualityLabel"] = label }
                 return out
             }
-            if let hls = streaming.str("hlsManifestUrl"), !hls.isEmpty {
+            let hls = streaming.str("hlsManifestUrl")
+            if !hls.isEmpty {
                 details["hlsUrl"] = hls
             }
             details["adaptiveFormats"] = adaptiveFormats
-            if let author = video.str("channelId"), !author.isEmpty {
-                details["channel"] = author
+            let channelAuthor = video.str("channelId")
+            if !channelAuthor.isEmpty {
+                details["channel"] = channelAuthor
             }
             return details
         }
@@ -639,7 +631,7 @@ enum TVPairing {
                 options: .regularExpression)
         else { throw PairingError.identity }
         let path = page[script].replacingOccurrences(
-            of: "<script id=\"base-js\" src=\"", with: "").components(separator: "\"")[0]
+            of: "<script id=\"base-js\" src=\"", with: "").components(separatedBy: "\"")[0]
         let base = try await String(
             decoding: Http.get(
                 "https://www.youtube.com\(path)", headers: ["User-Agent": Innertube.tvUA]),
@@ -649,10 +641,10 @@ enum TVPairing {
         else { throw PairingError.identity }
         let parts = base[match]
             .replacingOccurrences(of: "clientId:\"", with: "")
-            .components(separator: "\",")
+            .components(separatedBy: "\",")
         guard parts.count >= 2 else { throw PairingError.identity }
         let clientId = parts[0]
-        let secret = parts[1].components(separator: ":\"").last?
+        let secret = parts[1].components(separatedBy: ":\"").last?
             .replacingOccurrences(of: "\"", with: "") ?? ""
         return Identity(clientId: clientId, clientSecret: secret)
     }
@@ -761,7 +753,7 @@ enum TVPairing {
                 }
             }
             out.append(Account(
-                name: item.str("accountName"), photo: item.art("accountPhoto"),
+                name: item.str("accountName"), photo: item.art("accountPhoto")?.absoluteString,
                 handle: item.str("channelHandle"), identityToken: identityToken))
         }
         return out

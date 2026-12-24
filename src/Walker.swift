@@ -212,16 +212,11 @@ final class Walker {
 
     private func continuation(_ node: Any, _ ctx: Ctx) {
         let o = node as? JSON ?? [:]
-        if let token = o.field("continuationEndpoint").field("continuationCommand").str("token"),
-            !token.isEmpty
-        {
-            ctx.continuation = token
-        }
-        if let token = o.field("button").field("buttonRenderer").field("command")
-            .field("continuationCommand").str("token"), !token.isEmpty
-        {
-            ctx.continuation = token
-        }
+        let direct = o.field("continuationEndpoint").field("continuationCommand").str("token")
+        if !direct.isEmpty { ctx.continuation = direct }
+        let button = o.field("button").field("buttonRenderer").field("command")
+            .field("continuationCommand").str("token")
+        if !button.isEmpty { ctx.continuation = button }
         walk(node, ctx)
     }
 
@@ -286,7 +281,7 @@ final class Walker {
             let title = o.str("text")
             let token = o.field("commandContext").field("onTap").field("innertubeCommand")
                 .field("continuationCommand").str("token")
-            if let title, let token, !title.isEmpty, !token.isEmpty {
+            if !title.isEmpty, !token.isEmpty {
                 ctx.chips.append((title, token, nil, false))
             }
         }
@@ -343,7 +338,8 @@ final class Walker {
         }
         if status.upcoming {
             row["isUpcoming"] = true
-            if let start = o.field("upcomingEventData").str("startTime"), let seconds = Double(start) {
+            let start = o.field("upcomingEventData").str("startTime")
+            if let seconds = Double(start) {
                 row["premiereTimestamp"] = seconds
             }
         }
