@@ -740,13 +740,13 @@ extension Innertube {
 }
 
 /// Search filter protobuf encoding, port of the Android ProtoEncoder.
+/// SearchFilter message: sort_by = field 1, filters = field 2 (message).
 enum SearchFilters {
     static func encode(_ filters: [String: Any]) -> String? {
-        var body: [UInt8] = []
         func varint(_ value: Int) -> [UInt8] {
             var v = UInt32(bitPattern: Int32(value))
             var out: [UInt8] = []
-            repeat {
+            while true {
                 if v & 0x7F == 0 {
                     out.append(UInt8(v))
                     return out
@@ -755,44 +755,46 @@ enum SearchFilters {
                 v >>= 7
             }
         }
-        func field(_ number: Int, varint value: Int) {
-            body += varint((number << 3) | 0)
-            body += varint(value)
-        }
-        func fieldMessage(_ number: Int, _ payload: [UInt8]) {
-            body += varint((number << 3) | 2)
-            body += varint(payload.count)
-            body += payload
-        }
+        var message: [UInt8] = []
         var filterMessage: [UInt8] = []
-        func filterField(_ number: Int, varint value: Int) {
-            filterMessage += varint((number << 3) | 0)
-            filterMessage += varint(value)
+        // Filters submessage: upload_date=1, type=2, duration=3, bools 4...26
+        if let date = filters["date"] as? String,
+            let value = ["hour": 1, "today": 2, "week": 3, "month": 4, "year": 5][date]
+        {
+            filterMessage += varint((1 << 3) | 0) + varint(value)
         }
-        if let sort = filters["sort"] as? String {
-            let value = ["relevance": 0, "rating": 1, "date": 2, "views": 3][sort] ?? 0
-            filterField(1, value)
+        if let type = filters["type"] as? String,
+            let value = ["video": 1, "channel": 2, "playlist": 3, "movie": 4][type]
+        {
+            filterMessage += varint((2 << 3) | 0) + varint(value)
         }
-        if let date = filters["date"] as? String {
-            let value = ["hour": 1, "today": 2, "week": 3, "month": 4, "year": 5][date] ?? 0
-            filterField(1, value)
+        if let duration = filters["duration"] as? String,
+            let value = ["short": 1, "long": 2, "medium": 3][duration]
+        {
+            filterMessage += varint((3 << 3) | 0) + varint(value)
         }
-        if let type = filters["type"] as? String {
-            let value = ["video": 1, "channel": 2, "playlist": 3, "movie": 4][type] ?? 0
-            filterField(2, value)
+        let featureFields = [
+            "hd": 4, "subtitles": 5, "creative_commons": 6, "3d": 7, "live": 8,
+            "purchased": 9, "4k": 14, "360": 15, "location": 23, "hdr": 25, "vr180": 26,
+        ]
+        if let features = filters["features"] as? [String] {
+            for feature in features {
+                if let fieldNumber = featureFields[feature] {
+                    filterMessage += varint((fieldNumber << 3) | 0) + varint(1)
+                }
+            }
         }
-        if let duration = filters["duration"] as? String {
-            let value = ["short": 1, "long": 2, "medium": 3][duration] ?? 0
-            filterField(3, value)
+        if !filterMessage.isEmpty {
+            message += varint((2 << 3) | 2) + varint(filterMessage.count) + filterMessage
         }
-        var sortValue: Int?
-        if let sort = filters["sort"] as? String {
-            sortValue = ["relevance": 0, "rating": 1, "date": 2, "views": 3][sort] ?? 0
+        // sort_by lives on the outer SearchFilter message (field 1)
+        if let sort = filters["sort"] as? String,
+            let value = ["relevance": 0, "rating": 1, "date": 2, "views": 3][sort]
+        {
+            message += varint((1 << 3) | 0) + varint(value)
         }
-        if !filterMessage.isEmpty { fieldMessage(2, filterMessage) }
-        if let sortValue { field(1, sortValue) }
-        guard !body.isEmpty else { return nil }
-        let base64 = Data(body).base64EncodedString()
+        guard !message.isEmpty else { return nil }
+        let base64 = Data(message).base64EncodedString()
         return base64.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
     }
 }
