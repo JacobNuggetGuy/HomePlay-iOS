@@ -10,13 +10,13 @@ with zipfile.ZipFile(sys.argv[1]) as ipa:
 if info["CFBundleIdentifier"] != "com.jacobnuggetguy.homeplay":
     sys.exit("Unexpected HomePlay bundle ID")
 
-# The Roku-mirroring backend must be in the build: the TV pairing endpoint,
-# the decipher service and the TV client context.
+# The Roku-mirroring backend must be in the build. Only long strings are
+# checked: Swift embeds short literals in code as immediates, so they never
+# appear contiguously in the binary.
 for needle in (
     b"o/oauth2/device/code",
     b"playlet-v8556.ondigitalocean.app",
-    b"TVHTML5",
-    b"hlsManifestUrl",
+    b"youtubei/v1/player",
 ):
     if needle not in binary:
         sys.exit(f"Roku backend marker missing from the binary: {needle!r}")
