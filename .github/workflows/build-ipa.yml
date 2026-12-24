@@ -12,6 +12,7 @@ jobs:
     runs-on: macos-15
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID || '782352163526-2m68ljsd2rg6cru051f1e1eb7be77dc3.apps.googleusercontent.com' }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
@@ -23,7 +24,7 @@ jobs:
             grep -E 'error:|zip error' .build/compile.log | head -15 | sed 's/^/::error::/' || true
             exit 1
           fi
-      - name: Verify the Roku pairing backend in the packaged IPA
+      - name: Verify Google sign-in in the packaged IPA
         run: python3 Tests/verify-ipa.py dist/HomePlay-unsigned.ipa
       - uses: actions/upload-artifact@v6
         with:
