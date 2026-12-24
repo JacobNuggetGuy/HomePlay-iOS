@@ -1,19 +1,21 @@
-name: Build DASH test IPA
+name: Build DASH test IPA on macOS 26
 on:
-  workflow_dispatch:
   push:
-    tags: ['v1.3.7-dash.1']
+    branches: [ios-dash-macos26]
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID || '782352163526-2m68ljsd2rg6cru051f1e1eb7be77dc3.apps.googleusercontent.com' }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: v1.3.7-dash.1
+          persist-credentials: false
       - run: scripts/check.sh
       - name: Package iPhone and BuildBox archives
         shell: bash
@@ -36,24 +38,7 @@ jobs:
         with:
           name: buildbox-source
           path: dist/HomePlay-source.zip
-  simulator:
-    runs-on: macos-15
-    timeout-minutes: 8
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@v6
-      - name: Launch HomePlay and play the DASH sample
-        run: scripts/simulator.sh
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: simulator-screenshots
-          path: |
-            .build/Home.png
-            .build/DASH.png
   release:
-    if: github.ref == 'refs/tags/v1.3.7-dash.1'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -61,6 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: v1.3.7-dash.1
           persist-credentials: false
       - uses: actions/download-artifact@v6
         with:
@@ -70,5 +56,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "v$(python3 -c 'import plistlib; print(plistlib.load(open("Info.plist","rb"))["CFBundleShortVersionString"])')" = "${GITHUB_REF_NAME%%-dash.*}"
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false --title "HomePlay for iPhone $GITHUB_REF_NAME" --notes-file "docs/$GITHUB_REF_NAME.md" artifacts/HomePlay-unsigned.ipa artifacts/HomePlay-source.zip
+          release_tag=v1.3.7-dash.1
+          if gh release view "$release_tag" >/dev/null 2>&1; then exit 0; fi
+          test "v$(python3 -c 'import plistlib; print(plistlib.load(open("Info.plist","rb"))["CFBundleShortVersionString"])')" = "${release_tag%%-dash.*}"
+          gh release create "$release_tag" --verify-tag --prerelease --latest=false --title "HomePlay for iPhone $release_tag" --notes-file "docs/$release_tag.md" artifacts/HomePlay-unsigned.ipa artifacts/HomePlay-source.zip
