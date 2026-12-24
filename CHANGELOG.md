@@ -1,5 +1,9 @@
 # HomePlay for iPhone
 
+## 1.3.6 · Build 12
+
+- Package the existing iPhone sign-in and playback features in a fresh GitHub release build.
+
 ## 1.3.5 · Build 11
 
 - Use the selected Invidious instance’s web player when direct startup fails and fallback is allowed. Keep the YouTube player and browser link available as separate choices.

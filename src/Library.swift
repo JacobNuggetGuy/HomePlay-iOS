@@ -219,7 +219,7 @@ struct SettingsScreen: View {
                         Label("Bunny Hop", systemImage: "hare.fill")
                     }
                     Link(
-                        "HomePlay for iPhone · 1.3.5",
+                        "HomePlay for iPhone · 1.3.6",
                         destination: URL(string: "https://github.com/JacobNuggetGuy/HomePlay-iOS")!)
                     Link("Based on Playlet · AGPL v3", destination: URL(string: "https://github.com/iBicha/playlet")!)
                 } header: {
