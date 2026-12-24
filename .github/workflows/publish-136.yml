@@ -1,0 +1,55 @@
+name: Publish verified HomePlay 1.3.6 packages
+on:
+  push:
+    branches: [ios-1.3.6-publish]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: "51608544729"
+      RELEASE_TAG: "v1.3.6"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: v1.3.6
+          persist-credentials: false
+      - name: Confirm the tagged IPA build and package verification
+        run: |
+          gh run view "$BUILD_RUN" --json jobs | jq -e '
+            [.jobs[].steps[] |
+              select(.name == "Package iPhone and BuildBox archives" or .name == "Verify Google sign-in in the packaged IPA") |
+              .conclusion] == ["success", "success"]'
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: "51608544729"
+          pattern: "{app-ipa,buildbox-source}"
+          merge-multiple: true
+          path: artifacts
+      - name: Verify the version and publish the release
+        shell: bash
+        run: |
+          test -s artifacts/HomePlay-source.zip
+          test -s artifacts/HomePlay-unsigned.ipa
+          python3 - <<'PY'
+          import os, plistlib, zipfile
+          from pathlib import Path
+          with zipfile.ZipFile("artifacts/HomePlay-unsigned.ipa") as ipa:
+              info = plistlib.loads(ipa.read("Payload/HomePlay.app/Info.plist"))
+          assert info["CFBundleShortVersionString"] == os.environ["RELEASE_TAG"][1:]
+          assert info["CFBundleVersion"] == "12"
+          assert info["CFBundleIdentifier"] == "com.jacobnuggetguy.homeplay"
+          assert info["GIDClientID"].endswith(".apps.googleusercontent.com")
+          notes = Path("docs/v1.3.6.md").read_text()
+          notes += "\nThe iPhone build and packaged sign-in checks passed. The fresh simulator run was still pending at publication.\n"
+          Path("artifacts/release-notes.md").write_text(notes)
+          PY
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            exit 0
+          fi
+          gh release create "$RELEASE_TAG" --verify-tag --title "HomePlay for iPhone $RELEASE_TAG" --notes-file artifacts/release-notes.md artifacts/HomePlay-unsigned.ipa artifacts/HomePlay-source.zip
