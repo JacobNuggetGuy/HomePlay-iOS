@@ -218,8 +218,13 @@ struct SettingsScreen: View {
                     } label: {
                         Label("Bunny Hop", systemImage: "hare.fill")
                     }
+                    NavigationLink {
+                        DASHExperiment()
+                    } label: {
+                        Label("DASH playback test", systemImage: "film")
+                    }
                     Link(
-                        "HomePlay for iPhone · 1.3.6",
+                        "HomePlay for iPhone · 1.3.7 DASH test",
                         destination: URL(string: "https://github.com/JacobNuggetGuy/HomePlay-iOS")!)
                     Link("Based on Playlet · AGPL v3", destination: URL(string: "https://github.com/iBicha/playlet")!)
                 } header: {

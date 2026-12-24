@@ -22,6 +22,8 @@ cp Info.plist "$app"/
 python3 scripts/configure-google.py "$app/Info.plist"
 cp docs/Icon-120.png "$app/Icon@2x.png"
 cp docs/Icon-180.png "$app/Icon@3x.png"
+python3 scripts/dash-fixture.py "$app/DASHExperiment.html"
+cp assets/DASHExperiment/DASHJS-LICENSE.md assets/DASHExperiment/DASHJS-NOTICES.txt "$app/"
 xcrun --sdk iphonesimulator swiftc -parse-as-library -target "$(uname -m)-apple-ios17.0-simulator" -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" src/*.swift -o "$app/HomePlay"
 codesign --force --sign - "$app"
 xcrun simctl bootstatus "$device" -b
@@ -41,3 +43,22 @@ if recent:
 else:
     print("::notice::No feed sample saved at capture time. Live data not confirmed.")
 PY
+
+# Reopen the app directly on the isolated DASH sample.
+xcrun simctl terminate "$device" com.jacobnuggetguy.homeplay || true
+mkdir -p "$data/Documents"
+rm -f "$data/Documents/dash-smoke-result.txt"
+xcrun simctl launch "$device" com.jacobnuggetguy.homeplay --dash-smoke-test
+for _ in {1..30}; do
+    [ -s "$data/Documents/dash-smoke-result.txt" ] && break
+    sleep 1
+done
+xcrun simctl io "$device" screenshot .build/DASH.png
+if [ -s "$data/Documents/dash-smoke-result.txt" ]; then
+    result=$(cat "$data/Documents/dash-smoke-result.txt")
+    echo "::notice::DASH in the iPhone simulator: $result."
+    [ "$result" = passed ]
+else
+    echo "::error::The DASH simulator test did not reach the third segment."
+    exit 1
+fi

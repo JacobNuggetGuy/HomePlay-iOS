@@ -1,5 +1,9 @@
 # HomePlay for iPhone
 
+## 1.3.7 DASH test · Build 13
+
+- Add a standalone, offline DASH playback experiment for a bundled, unencrypted test video.
+
 ## 1.3.6 · Build 12
 
 - Package the existing iPhone sign-in and playback features in a fresh GitHub release build.

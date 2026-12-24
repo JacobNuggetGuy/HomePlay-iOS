@@ -7,7 +7,17 @@ struct HomePlayApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Root().environment(store)
+            Group {
+                #if targetEnvironment(simulator)
+                    if ProcessInfo.processInfo.arguments.contains("--dash-smoke-test") {
+                        NavigationStack { DASHExperiment(smokeTest: true) }
+                    } else {
+                        Root()
+                    }
+                #else
+                    Root()
+                #endif
+            }.environment(store)
                 .onChange(of: phase) { _, phase in
                     if phase != .active { store.save() }
                 }
