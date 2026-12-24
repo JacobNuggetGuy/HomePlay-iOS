@@ -8,9 +8,9 @@ struct DASHExperiment: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if Bundle.main.url(forResource: "DASHExperiment", withExtension: "html") != nil {
-                    Text("Tap Start DASH test to play the bundled, silent sample.")
+                    Text("Tap Start DASH test and listen for spoken digits. Then tap Test seek.")
                     DASHExperimentPlayer(smokeTest: smokeTest)
-                        .frame(height: 390)
+                        .frame(height: 440)
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                 } else {
                     ContentUnavailableView(

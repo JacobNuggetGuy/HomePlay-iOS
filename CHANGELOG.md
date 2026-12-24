@@ -1,5 +1,10 @@
 # HomePlay for iPhone
 
+## 1.3.7 DASH test 3 · Build 15
+
+- Add a licensed AAC speech track alongside the bundled DASH video.
+- Add a seek test for both dash.js and direct WebKit playback. Report when video resumes across segment boundaries and whether the media engine reports audio.
+
 ## 1.3.7 DASH test 2 · Build 14
 
 - Start the isolated DASH test with an explicit tap and set a dedicated web origin.

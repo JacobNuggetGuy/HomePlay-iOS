@@ -224,7 +224,7 @@ struct SettingsScreen: View {
                         Label("DASH playback test", systemImage: "film")
                     }
                     Link(
-                        "HomePlay for iPhone · 1.3.7 DASH test 2",
+                        "HomePlay for iPhone · 1.3.7 DASH test 3",
                         destination: URL(string: "https://github.com/JacobNuggetGuy/HomePlay-iOS")!)
                     Link("Based on Playlet · AGPL v3", destination: URL(string: "https://github.com/iBicha/playlet")!)
                 } header: {

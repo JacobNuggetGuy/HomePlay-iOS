@@ -1,0 +1,4 @@
+Video: FFmpeg testsrc2, generated locally for this experiment.
+Audio: digits spoken in Vosk's Apache-2.0 test recording.
+Source: https://github.com/alphacep/vosk-api/blob/62eff59f481bed86f32c16f0b5748902fee6a8f6/python/example/test.wav
+The recording was cut to eight seconds and re-encoded as AAC for DASH.

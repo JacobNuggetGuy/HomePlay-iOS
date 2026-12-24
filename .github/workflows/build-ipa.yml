@@ -2,7 +2,7 @@ name: Build DASH test IPA
 on:
   workflow_dispatch:
   push:
-    tags: ['v1.3.7-dash.2']
+    tags: ['v1.3.7-dash.3']
 permissions:
   contents: read
 jobs:
@@ -27,7 +27,8 @@ jobs:
       - name: Verify the bundled offline DASH sample
         run: |
           unzip -p dist/HomePlay-unsigned.ipa Payload/HomePlay.app/DASHExperiment.html > .build/dash-experiment.html
-          grep -q 'chunk-stream0-00003.m4s' .build/dash-experiment.html
+          grep -q 'chunk-stream0-00004.m4s' .build/dash-experiment.html
+          grep -q 'chunk-stream1-00004.m4s' .build/dash-experiment.html
       - uses: actions/upload-artifact@v6
         with:
           name: app-ipa
@@ -53,7 +54,7 @@ jobs:
             .build/Home.png
             .build/DASH.png
   release:
-    if: github.ref == 'refs/tags/v1.3.7-dash.2'
+    if: github.ref == 'refs/tags/v1.3.7-dash.3'
     needs: build
     runs-on: ubuntu-latest
     permissions:

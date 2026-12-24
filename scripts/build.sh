@@ -12,7 +12,7 @@ python3 scripts/configure-google.py "$app/Info.plist"
 cp docs/Icon-120.png "$app/Icon@2x.png"
 cp docs/Icon-180.png "$app/Icon@3x.png"
 python3 scripts/dash-fixture.py "$app/DASHExperiment.html"
-cp assets/DASHExperiment/DASHJS-LICENSE.md assets/DASHExperiment/DASHJS-NOTICES.txt "$app/"
+cp assets/DASHExperiment/DASHJS-LICENSE.md assets/DASHExperiment/DASHJS-NOTICES.txt assets/DASHExperiment/VOSK-LICENSE.txt assets/DASHExperiment/SAMPLE-CREDITS.txt "$app/"
 plutil -lint "$app/Info.plist"
 (cd dist && zip -qry -FS HomePlay-unsigned.ipa Payload/HomePlay.app)
 zip -qj -FS dist/HomePlay-source.zip src/*.swift

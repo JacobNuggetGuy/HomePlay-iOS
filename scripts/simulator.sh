@@ -23,7 +23,7 @@ python3 scripts/configure-google.py "$app/Info.plist"
 cp docs/Icon-120.png "$app/Icon@2x.png"
 cp docs/Icon-180.png "$app/Icon@3x.png"
 python3 scripts/dash-fixture.py "$app/DASHExperiment.html"
-cp assets/DASHExperiment/DASHJS-LICENSE.md assets/DASHExperiment/DASHJS-NOTICES.txt "$app/"
+cp assets/DASHExperiment/DASHJS-LICENSE.md assets/DASHExperiment/DASHJS-NOTICES.txt assets/DASHExperiment/VOSK-LICENSE.txt assets/DASHExperiment/SAMPLE-CREDITS.txt "$app/"
 xcrun --sdk iphonesimulator swiftc -parse-as-library -target "$(uname -m)-apple-ios17.0-simulator" -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" src/*.swift -o "$app/HomePlay"
 codesign --force --sign - "$app"
 xcrun simctl bootstatus "$device" -b
@@ -59,6 +59,6 @@ if [ -s "$data/Documents/dash-smoke-result.txt" ]; then
     echo "::notice::DASH in the iPhone simulator: $result."
     [ "$result" = passed ]
 else
-    echo "::error::The DASH simulator test did not reach the third segment."
+    echo "::error::The DASH simulator test did not resume after seeking."
     exit 1
 fi

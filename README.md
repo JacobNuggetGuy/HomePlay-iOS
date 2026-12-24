@@ -50,7 +50,7 @@ Keep certificates, profiles and passwords on your device. This repo needs no sig
 
 ## Playback and privacy
 
-- **[1.3.7 DASH test 2](docs/v1.3.7-dash.2.md)** adds a second offline test path to distinguish a dash.js failure from a WebKit media-source failure.
+- **[1.3.7 DASH test 3](docs/v1.3.7-dash.3.md)** verifies seeking and audio with bundled DASH media in both playback paths.
 - **Built-in source** uses public metadata and the YouTube iframe player inside a nonpersistent web view. Additional HomePlay controls expand below the video. YouTube restrictions and advertising still apply. Availability can change. YouTube receives playback, image and metadata requests.
 - **Optional Invidious** uses an HTTPS instance you trust. AVKit plays compatible muxed MP4 or HLS streams when supplied. Otherwise HomePlay can use the YouTube embed. A connected Invidious API token stays in the device Keychain. See [Google setup](docs/google.md) for separate read-only Google subscription access.
 - **Your library** lives in Application Support. Reactions stay local. The app sends subscriptions to Invidious only when connected. Optional SponsorBlock requests include a video ID. Local Roku control uses HTTP on your trusted LAN.
