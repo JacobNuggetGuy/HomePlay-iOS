@@ -8,7 +8,6 @@ app=dist/Payload/HomePlay.app
 mkdir -p "$app"
 xcrun --sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios17.0 -sdk "$sdk" -O -whole-module-optimization src/*.swift -o "$app/HomePlay" -framework Foundation -framework UIKit -framework SwiftUI
 cp Info.plist "$app/"
-python3 scripts/configure-google.py "$app/Info.plist"
 cp docs/Icon-120.png "$app/Icon@2x.png"
 cp docs/Icon-180.png "$app/Icon@3x.png"
 plutil -lint "$app/Info.plist"
